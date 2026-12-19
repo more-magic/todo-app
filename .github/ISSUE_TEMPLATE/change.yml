@@ -1,5 +1,6 @@
 name: Change
 description: A new feature or a change to an existing one
+projects: ["more-magic/2"]
 body:
   - type: textarea
     id: goal
