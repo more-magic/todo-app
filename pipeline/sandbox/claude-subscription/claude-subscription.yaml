@@ -1,0 +1,28 @@
+# syntax=docker/sandbox-kit:3
+# Claude subscription token for one sandbox, sent by the sbx proxy as a bearer.
+# The VM holds only the placeholder "proxy-managed". Independent of the base kit:
+# stack it on the shell workload (or any other) next to the kits you need.
+# Shape taken from abrose/sbx-kit-claude-token (MIT) and Docker's tool-mixin guide.
+schemaVersion: "3"
+displayName: Claude subscription token
+description: Sends a Claude subscription token (claude setup-token) to api.anthropic.com as a bearer; the VM sees a placeholder
+kind: mixin
+version: "0.1.0"
+capabilities:
+  # sbx wants every inject domain in the kit's own runtime allow rules.
+  - type: com.docker.sandbox/network-policy@2
+    config:
+      runtime:
+        allow:
+          - hosts: [api.anthropic.com]
+  - type: com.docker.sandbox/credential@1
+    optional: false
+    description: Claude subscription token (claude setup-token)
+    config:
+      service: claude-subscription
+      phase: runtime
+      apiKey:
+        name: CLAUDE_CODE_OAUTH_TOKEN
+        proxyManaged: true
+        inject:
+          - {domain: api.anthropic.com, header: Authorization, format: "Bearer %s"}

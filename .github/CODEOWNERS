@@ -1,0 +1,13 @@
+# People only. The last matching line wins; a line without an owner opens the path.
+/.github/        @DenesPal
+/pipeline/       @DenesPal
+/pipeline.toml   @DenesPal
+/app/**/contract/ @DenesPal
+AGENTS.md        @DenesPal
+CLAUDE.md        @DenesPal
+.claude/         @DenesPal
+/docs/           @DenesPal
+/docs/reference/
+/docs/user-guide/
+/docs/operations/
+/docs/development/

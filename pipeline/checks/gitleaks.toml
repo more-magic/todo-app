@@ -1,0 +1,9 @@
+# Default rules plus one for the Claude subscription (OAuth) token.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "anthropic-oauth-token"
+description = "Claude subscription OAuth token (claude setup-token)"
+regex = '''sk-ant-oat01-[A-Za-z0-9_\-]{80,120}'''
+keywords = ["sk-ant-oat01-"]
