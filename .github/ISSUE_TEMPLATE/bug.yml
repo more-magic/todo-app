@@ -1,6 +1,7 @@
 name: Bug
 description: Something does not work as it should
 labels: [bug]
+projects: ["more-magic/2"]
 # The first four parts match change.yml, so one check covers both forms.
 body:
   - type: textarea
