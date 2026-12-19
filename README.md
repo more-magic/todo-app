@@ -5,4 +5,4 @@ A to-do app and the reference implementation of an agent-driven delivery pipelin
 - `pipeline/`: the pipeline; it never refers to the app.
 - `app/`: the example application (not started).
 
-Status: early. The pipeline does not run yet.
+Status: early. The judge runs in shadow mode: it records the risk class of each pull request, and the maintainer approves every change. The rest of the pipeline does not run yet.

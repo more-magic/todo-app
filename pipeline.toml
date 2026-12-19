@@ -1,0 +1,14 @@
+# The project's settings for the pipeline. Everything specific to this project belongs here.
+version = 1
+
+[risk]
+# A change is low risk only if every file it touches is in one of these folders.
+# Files with an owner in CODEOWNERS are never low risk, also not inside these folders.
+low_risk_folders = [
+  "docs/reference/",
+  "docs/user-guide/",
+  "docs/operations/",
+  "docs/development/",
+]
+# A change with more added and deleted lines than this is never low risk.
+max_changed_lines = 500

@@ -1,0 +1,40 @@
+# The judge, in shadow mode. It always runs from the default branch and never checks out the change.
+name: judge
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: judge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  judge:
+    # "edited" matters only when the target branch changed, not for a new title or text.
+    if: github.event.action != 'edited' || github.event.changes.base
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    environment:
+      name: judge # its key can be used only from the default branch
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.JUDGE_CLIENT_ID }}
+          private-key: ${{ secrets.JUDGE_PRIVATE_KEY }}
+          permission-pull-requests: write
+          permission-statuses: write
+      - run: python3 pipeline/judge/judge.py
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

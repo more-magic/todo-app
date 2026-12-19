@@ -1,0 +1,47 @@
+# Opens a pull request as the writer app, so that the maintainer can approve it.
+# For use until the launcher exists:
+#   gh workflow run open-pull-request.yml -f branch=agent/topic -f title="..." -f body="..."
+name: open pull request
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: An agent/ branch that is already pushed
+        required: true
+      title:
+        description: Title
+        required: true
+      body:
+        description: Text
+        required: true
+
+permissions: {}
+
+jobs:
+  open:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    environment:
+      name: writer # its key can be used only from the default branch
+      deployment: false
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.WRITER_CLIENT_ID }}
+          private-key: ${{ secrets.WRITER_PRIVATE_KEY }}
+          permission-pull-requests: write
+      - env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.repository.default_branch }}
+          BRANCH: ${{ inputs.branch }}
+          TITLE: ${{ inputs.title }}
+          BODY: ${{ inputs.body }}
+          REVIEWER: ${{ github.actor }}
+        run: |
+          [[ "$BRANCH" == agent/* ]] || { echo "The branch must start with agent/"; exit 1; }
+          number=$(gh api "repos/$REPO/pulls" -f head="$BRANCH" -f base="$BASE" \
+            -f title="$TITLE" -f body="$BODY" --jq .number)
+          echo "Opened https://github.com/$REPO/pull/$number" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh api "repos/$REPO/pulls/$number/requested_reviewers" -f "reviewers[]=$REVIEWER" --silent
