@@ -1,0 +1,40 @@
+name: Bug
+description: Something does not work as it should
+labels: [bug]
+# The first four parts match change.yml, so one check covers both forms.
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What goes wrong, and what should happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What the fix must not touch or add. Write "Nothing" if there is no limit to name.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: What "done" means
+      description: The results you will look for once it is fixed, as a user would see them.
+    validations:
+      required: true
+  - type: textarea
+    id: examples
+    attributes:
+      label: Confirmed examples
+      description: Steps that show the bug, with the result you get now and the result you confirm as correct.
+      placeholder: "- When ..., the result is ..., but it should be ..."
+    validations:
+      required: true
+  - type: input
+    id: caused-by
+    attributes:
+      label: Caused by
+      description: Number of the pull request that introduced the bug. Leave empty if unclear.
+      placeholder: "#123"

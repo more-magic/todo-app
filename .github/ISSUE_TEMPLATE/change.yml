@@ -1,0 +1,32 @@
+name: Change
+description: A new feature or a change to an existing one
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be different, for whom, and why.
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What this change must not touch or add. Write "Nothing" if there is no limit to name.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: What "done" means
+      description: The results you will look for, as a user would see them. No acceptance criteria; the contract author writes those.
+    validations:
+      required: true
+  - type: textarea
+    id: examples
+    attributes:
+      label: Confirmed examples
+      description: Concrete cases with the result you confirm as correct. They become expected values in the tests.
+      placeholder: "- When ..., the result is ..."
+    validations:
+      required: true
