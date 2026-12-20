@@ -1,0 +1,11 @@
+{
+  "description": "Writes agent work: pushes agent/ branches, opens pull requests, moves cards on the board.",
+  "default_permissions": {
+    "contents": "write",
+    "issues": "write",
+    "metadata": "read",
+    "organization_projects": "write",
+    "pull_requests": "write"
+  },
+  "default_events": []
+}

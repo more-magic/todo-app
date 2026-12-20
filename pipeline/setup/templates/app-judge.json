@@ -1,0 +1,10 @@
+{
+  "description": "Judges pull requests: sets the required policy status and writes verdict comments.",
+  "default_permissions": {
+    "contents": "read",
+    "metadata": "read",
+    "pull_requests": "write",
+    "statuses": "write"
+  },
+  "default_events": []
+}
