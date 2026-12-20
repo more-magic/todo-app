@@ -21,15 +21,16 @@ jobs:
   open:
     runs-on: ubuntu-slim
     timeout-minutes: 5
+    permissions:
+      id-token: write # to sign in as the writer app with workload federation; no private key is stored
     environment:
-      name: writer # its key can be used only from the default branch
+      name: writer # only the default branch can use it
       deployment: false
     steps:
       - id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.WRITER_CLIENT_ID }}
-          private-key: ${{ secrets.WRITER_PRIVATE_KEY }}
           permission-pull-requests: write
       - env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
