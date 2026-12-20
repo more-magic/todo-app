@@ -12,15 +12,6 @@ It reads its rules from the default branch and the list of changed files from Gi
 It never reads or runs the changed code.
 
 Environment: GITHUB_TOKEN (the judge app), GITHUB_REPOSITORY, PR_NUMBER, HEAD_SHA, RUN_URL.
-"""The judge, in shadow mode: it records what it would decide about a pull request.
-
-It reads the list of changed files through GitHub and its rules from the checkout it
-runs in, which must be the default branch. It never reads or runs the changed code.
-
-A green `policy` status means "the judge has judged this commit", not "this is safe".
-On any error the status is not green, so the merge stays blocked.
-
-Environment: GITHUB_TOKEN (the judge app), GITHUB_REPOSITORY, PR_NUMBER, HEAD_SHA, RUN_URL.
 """
 
 import json
