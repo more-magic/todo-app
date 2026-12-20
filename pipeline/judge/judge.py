@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """The judge decides how risky a pull request is, from the paths of the files it changes.
 
-A change is low risk only if every file is in a low-risk folder named in pipeline.toml,
-no file has an owner in CODEOWNERS, it is not from a fork, and it is small enough;
-anything else is the highest class. In shadow mode the judge only records this: it posts
-its verdict as a comment, then sets the required `policy` status to green, and the
-maintainer still approves every change. On any error the status is not green, so the
-merge stays blocked.
+There are two risk classes:
+
+- Low: every changed file is in a low-risk folder named in pipeline.toml, no file has an
+  owner in CODEOWNERS, the change is not from a fork, and it changes no more lines than
+  the limit in pipeline.toml.
+- Highest: everything else. The comment lists the reasons.
+
+In shadow mode the judge only records the class: it posts it as a comment on the pull
+request, then sets the required `policy` status to green, and the maintainer still
+approves every change. On any error the status is not green, so the merge stays blocked.
 
 It reads its rules from the default branch and the list of changed files from GitHub.
 It never reads or runs the changed code.
