@@ -1,4 +1,17 @@
 #!/usr/bin/env python3
+"""The judge decides how risky a pull request is, from the paths of the files it changes.
+
+A change is low risk only if every file is in a low-risk folder named in pipeline.toml,
+no file has an owner in CODEOWNERS, it is not from a fork, and it is small enough;
+anything else is the highest class. In shadow mode the judge only records this: it posts
+its verdict as a comment, then sets the required `policy` status to green, and the
+maintainer still approves every change. On any error the status is not green, so the
+merge stays blocked.
+
+It reads its rules from the default branch and the list of changed files from GitHub.
+It never reads or runs the changed code.
+
+Environment: GITHUB_TOKEN (the judge app), GITHUB_REPOSITORY, PR_NUMBER, HEAD_SHA, RUN_URL.
 """The judge, in shadow mode: it records what it would decide about a pull request.
 
 It reads the list of changed files through GitHub and its rules from the checkout it
