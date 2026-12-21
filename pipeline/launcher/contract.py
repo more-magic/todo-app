@@ -12,7 +12,7 @@ CONTRACT_AUTHOR_SCRIPT = ROOT / "pipeline/sandbox/contract_author.sh"
 CREDENTIALS = ("DOCKER_USERNAME", "DOCKER_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
 
 
-def parse_contract(raw):
+def parse_and_validate_contract_response(raw):
     """Validate Claude's response without executing any generated code."""
     try:
         if len(raw) > 256_000:
@@ -47,10 +47,10 @@ def run_contract_author(workspace, intent, settings):
     result = subprocess.run(["bash", str(CONTRACT_AUTHOR_SCRIPT), str(workspace), settings["model"]],
                             env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             timeout=settings["timeout_seconds"], check=True)
-    return parse_contract(result.stdout)
+    return parse_and_validate_contract_response(result.stdout)
 
 
-def scan_contract(files, directory):
+def scan_contract_files_for_secrets(files, directory):
     """Block publication if Gitleaks reports a secret or fails to complete."""
     directory.mkdir()
     for path, content in files.items():
@@ -73,8 +73,8 @@ def publish_contract_branch(github, branch, number, base, files):
     github.repo("git/refs", dict(ref=f"refs/heads/{branch}", sha=commit["sha"]))
 
 
-def open_contract(github, number, intent, settings):
-    """Run the author once and recover a completed branch if opening the draft failed."""
+def create_draft_contract_pull_request(github, number, intent, settings):
+    """Create a draft from a saved contract branch or run the author and publish a new one."""
     branch = f"agent/contract-{number}"
     if github.find_pull(branch):
         return "Contract pull request already exists"
@@ -96,7 +96,7 @@ def open_contract(github, number, intent, settings):
             workspace.mkdir()
             criteria, tests = run_contract_author(workspace, intent, settings)
             files = {intent_path: intent, criteria_path: criteria, tests_path: tests}
-            scan_contract(files, Path(folder) / "publication")
+            scan_contract_files_for_secrets(files, Path(folder) / "publication")
             if github.read_card(number)[0] != "Contract":
                 raise RuntimeError("Card moved while the contract author was running")
             publish_contract_branch(github, branch, number, base, files)

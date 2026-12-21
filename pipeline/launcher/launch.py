@@ -19,7 +19,7 @@ import tempfile
 import time
 import tomllib
 
-from contract import open_contract
+from contract import create_draft_contract_pull_request
 from github import GitHub
 
 HERE = Path(__file__).resolve().parent
@@ -89,7 +89,7 @@ def run_scenario(github, config, args, actor):
             raise RuntimeError("Run the contract rehearsal first to freeze the issue")
         if snapshot != intent:
             raise RuntimeError("Issue changed since rehearsal. Review the frozen intent.")
-        return open_contract(github, args.issue, intent, config["contract_run"])
+        return create_draft_contract_pull_request(github, args.issue, intent, config["contract_run"])
     if args.scenario == "start":
         return run_issue_stage(github, config, args.issue, expected_column=args.expected_column)
     return run_issue_stage(github, config, args.issue, allow_resume=True)
