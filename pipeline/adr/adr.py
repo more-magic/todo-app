@@ -4,7 +4,6 @@
     pipeline/adr/adr.py index                          rewrite the list of records in docs/adr/README.md
     pipeline/adr/adr.py check [--base REF]             check the records and the list; fail when a number
                                                        is already used by another record on REF
-    pipeline/adr/adr.py renumber FILE NEW [--refs P…]  give a record a new number, then rewrite the list
 
 The format is described in docs/adr/README.md. Standard library only.
 """
@@ -15,16 +14,15 @@ import json
 import re
 import subprocess
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_DIRECTORY = Path(__file__).resolve().parents[2] / "docs" / "adr"
 INDEX_NAME = "README.md"
 DEFAULT_BASE = "origin/main"
 INDEX_START = "<!-- Start of the list written by pipeline/adr/adr.py index. Do not edit it by hand. -->"
-INDEX_END = "<!-- End of the list. -->"
 
-STATUSES = ("proposed", "accepted", "superseded", "retired")
+STATUSES = ("accepted", "superseded", "retired")
 SECTIONS = ("Context", "Decision", "Alternatives", "Consequences", "Revisit when", "Sources")
 REQUIRED_SECTIONS = ("Context", "Decision", "Alternatives", "Consequences", "Revisit when")
 FRONT_MATTER_KEYS = ("number", "title", "status", "decided_on", "superseded_by")
@@ -147,10 +145,6 @@ def check_records(records: list[Record]) -> list[str]:
             problems.append(f"{record.path.name}: number {record.number} is also used by "
                             f"{by_number[record.number].path.name}")
         by_number.setdefault(record.number, record)
-    if by_number:
-        missing = sorted(set(range(1, max(by_number) + 1)) - set(by_number))
-        if missing:
-            problems.append(f"numbers missing: {', '.join(f'{n:04d}' for n in missing)}")
     for record in records:
         name = record.path.name
         known = [s for s in record.sections if s in SECTIONS]
@@ -160,36 +154,43 @@ def check_records(records: list[Record]) -> list[str]:
         order = [SECTIONS.index(s) for s in known]
         if order != sorted(order) or len(set(record.sections)) != len(record.sections):
             problems.append(f"{name}: sections must be unique and in the order {', '.join(SECTIONS)}")
-        if record.status != "retired":
+        if record.status == "accepted":
             absent = [s for s in REQUIRED_SECTIONS if s not in record.sections]
             if absent:
                 problems.append(f"{name}: sections missing: {', '.join(absent)}")
-            if not DEPENDS_ON.search(record.note):
-                problems.append(f"{name}: needs a line 'Depends on: none' or 'Depends on: ADR-NNNN, ...'")
+        elif not DEPENDS_ON.sub("", record.note).strip():
+            problems.append(f"{name}: needs a note explaining the change")
+        dependencies = DEPENDS_ON.findall(record.note)
+        if record.note.count("Depends on:") != len(dependencies) or len(dependencies) > 1:
+            problems.append(f"{name}: invalid or repeated Depends on line")
         if record.status == "superseded" and record.superseded_by is None:
             problems.append(f"{name}: status superseded needs superseded_by")
         if record.superseded_by is not None:
-            if record.status not in ("superseded", "retired"):
-                problems.append(f"{name}: superseded_by is only valid for superseded or retired records")
+            if record.status != "superseded":
+                problems.append(f"{name}: superseded_by is only valid for superseded records")
             elif record.superseded_by == record.number:
                 problems.append(f"{name}: superseded_by points to itself")
             elif record.superseded_by not in by_number:
                 problems.append(f"{name}: superseded_by {record.superseded_by:04d} does not exist")
+        # Update notes may point forward to a successor. Only dependencies must point back.
+        older = find_referenced_numbers(" ".join(dependencies))
         for reference in sorted(find_referenced_numbers(record.note)):
             if reference not in by_number:
                 problems.append(f"{name}: refers to ADR-{reference:04d}, which does not exist")
-            elif reference >= record.number and record.status != "retired":
+            elif reference >= record.number and reference in older:
                 problems.append(f"{name}: may only build on older records, not on ADR-{reference:04d}")
     return problems
 
 
 def render_list(records: list[Record]) -> str:
     """Return the list of records for the index, one line each, oldest first."""
+    paths = {r.number: r.path.name for r in records}
     lines = []
     for record in sorted(records, key=lambda r: r.number):
         line = f"- [ADR-{record.number:04d}](./{record.path.name}) {record.title}"
         if record.superseded_by is not None:
-            line += f" — {'retired, ' if record.status == 'retired' else ''}superseded by ADR-{record.superseded_by:04d}"
+            successor = record.superseded_by
+            line += f" — superseded by [ADR-{successor:04d}](./{paths[successor]})"
         elif record.status == "retired":
             line += " — retired"
         lines.append(line)
@@ -197,11 +198,12 @@ def render_list(records: list[Record]) -> str:
 
 
 def replace_list_in_index(index_text: str, records: list[Record]) -> str:
-    """Return the index text with the part between the two markers replaced by the current list."""
-    start, end = index_text.find(INDEX_START), index_text.find(INDEX_END)
-    if start < 0 or end < start:
-        raise RecordError(f"{INDEX_NAME}: needs the two marker lines around the list")
-    return index_text[: start + len(INDEX_START)] + "\n\n" + render_list(records) + "\n\n" + index_text[end:]
+    """Keep the README through the marker and regenerate everything below it."""
+    lines = index_text.splitlines()
+    if lines.count(INDEX_START) != 1:
+        raise RecordError(f"{INDEX_NAME}: expected exactly one index marker")
+    prefix = "\n".join(lines[:lines.index(INDEX_START) + 1])
+    return prefix + "\n\n" + render_list(records) + "\n"
 
 
 def write_index(directory: Path) -> int:
@@ -235,10 +237,20 @@ def find_numbers_taken_on_base(directory: Path, records: list[Record], base: str
     listing = run_git(directory, "ls-tree", "--name-only", base, "--", ".")
     if listing.returncode != 0:
         return [f"cannot list {base}: {listing.stderr.strip()}"]
-    on_base = {int(m.group(1)): m.group(0) for m in map(FILE_NAME.match, (Path(n).name for n in listing.stdout.split())) if m}
-    return [f"{r.path.name}: number {r.number} is used on {base} by {on_base[r.number]}; "
-            "run pipeline/adr/adr.py renumber"
-            for r in records if r.number in on_base and on_base[r.number] != r.path.name]
+    current = {r.number: r.path.name for r in records}
+    problems = []
+    for path in listing.stdout.splitlines():
+        name = Path(path).name
+        match = FILE_NAME.fullmatch(name)
+        if not match:
+            continue
+        number = int(match.group(1))
+        if number not in current:
+            problems.append(f"{name}: published record missing from this branch (base {base})")
+        elif current[number] != name:
+            problems.append(f"{current[number]}: number {number} is used on {base} by {name}. "
+                            "Keep the published record and change only the unmerged number.")
+    return problems
 
 
 def check_directory(directory: Path, base: str | None = None) -> int:
@@ -263,54 +275,6 @@ def check_directory(directory: Path, base: str | None = None) -> int:
     return 1 if problems else 0
 
 
-def replace_references(text: str, old: int, new: int) -> str:
-    """Return the text with every ADR-old reference changed to ADR-new."""
-    return re.sub(rf"ADR-{old:04d}(?!\d)", f"ADR-{new:04d}", text)
-
-
-def list_markdown_files(paths: list[Path]) -> list[Path]:
-    """Return the given files, and the Markdown files inside the given folders."""
-    files: list[Path] = []
-    for path in paths:
-        files.extend(sorted(path.rglob("*.md")) if path.is_dir() else [path])
-    return files
-
-
-def renumber_record(directory: Path, file: str, new: int, reference_paths: list[Path]) -> int:
-    """Give one record a new number, update references to it, and rewrite the list; return the exit code."""
-    source = directory / file
-    if not source.is_file() or not FILE_NAME.match(source.name):
-        report([f"{file}: not a record in {directory}"])
-        return 1
-    records, problems = read_all_records(directory)
-    if problems:
-        report(problems)
-        return 1
-    old = read_record(source).number
-    if new < 1 or any(r.number == new for r in records):
-        report([f"number {new} is not free"])
-        return 1
-    target = directory / f"{new:04d}-{FILE_NAME.match(source.name).group(2)}.md"
-    after = [replace(r, number=new, path=target) if r.path == source else r for r in records]
-    after_problems = [p for p in check_records(after) if "may only build on older" not in p]
-    if after_problems:
-        report(["nothing changed; the result would not be valid:", *after_problems])
-        return 1
-    text = source.read_text(encoding="utf-8")
-    text = re.sub(r"^number: \d+$", f"number: {new}", text, count=1, flags=re.MULTILINE)
-    text = re.sub(r"^# ADR-\d{4}:", f"# ADR-{new:04d}:", text, count=1, flags=re.MULTILINE)
-    source.unlink()
-    target.write_text(replace_references(text, old, new), encoding="utf-8")
-    for path in list_markdown_files(reference_paths):
-        if path != target:
-            original = path.read_text(encoding="utf-8")
-            changed = replace_references(original, old, new)
-            if changed != original:
-                path.write_text(changed, encoding="utf-8")
-    sys.stdout.write(f"{source.name} -> {target.name}\n")
-    return write_index(directory)
-
-
 def report(problems: list[str]) -> None:
     """Print each problem on its own line to standard error."""
     for problem in problems:
@@ -325,17 +289,10 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("index", help="rewrite the list of records in the index")
     check = commands.add_parser("check", help="check the records and the list")
     check.add_argument("--base", help=f"ref whose record numbers must stay unique (default: {DEFAULT_BASE} if it exists)")
-    renumber = commands.add_parser("renumber", help="give a record a new number")
-    renumber.add_argument("file", help="file name of the record, such as 0006-some-decision.md")
-    renumber.add_argument("new", type=int, help="the new, unused number")
-    renumber.add_argument("--refs", nargs="*", type=Path, default=[],
-                          help="files or folders whose ADR-OLD references change too")
     args = parser.parse_args(argv)
     if args.command == "index":
         return write_index(args.dir)
-    if args.command == "check":
-        return check_directory(args.dir, args.base)
-    return renumber_record(args.dir, args.file, args.new, args.refs)
+    return check_directory(args.dir, args.base)
 
 
 if __name__ == "__main__":

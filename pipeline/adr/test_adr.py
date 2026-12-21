@@ -11,7 +11,7 @@ import adr
 
 SECTIONS = ("## Context\n\nWhy.\n\n## Decision\n\nWhat.\n\n## Alternatives\n\n- Other.\n\n"
             "## Consequences\n\n- Result.\n\n## Revisit when\n\n- Sign.\n")
-INDEX = f"# Records\n\nIntro.\n\n{adr.INDEX_START}\n\n{adr.INDEX_END}\n\n## Format\n\nText.\n"
+INDEX = f"# Records\n\nIntro.\n\n## Format\n\nText.\n\n{adr.INDEX_START}\n\nOld list.\n"
 
 
 def write_record(directory: Path, number: int, slug: str = "some-decision", title: str = "Some decision",
@@ -38,7 +38,7 @@ class RecordTestCase(unittest.TestCase):
     """Gives each test an empty record folder with an index."""
 
     def setUp(self) -> None:
-        """Create the folder and the index with its two markers."""
+        """Create the folder and the index with its marker."""
         self.temporary = tempfile.TemporaryDirectory()
         self.directory = Path(self.temporary.name)
         (self.directory / "README.md").write_text(INDEX, encoding="utf-8")
@@ -71,31 +71,46 @@ class IndexTests(RecordTestCase):
         self.assertIn("- [ADR-0001](./0001-first-choice.md) First choice\n"
                       "- [ADR-0002](./0002-second-choice.md) Second choice\n", text)
         self.assertTrue(text.startswith("# Records\n\nIntro."))
-        self.assertTrue(text.endswith("## Format\n\nText.\n"))
+        self.assertTrue(text.startswith(INDEX.removesuffix("Old list.\n")))
+        self.assertNotIn("Old list.", text)
 
     def test_marks_superseded_and_retired_records(self) -> None:
         """Records that no longer apply are marked in the list."""
-        write_record(self.directory, 1, "old", "Old", status="superseded", superseded_by=3)
-        write_record(self.directory, 2, "gone", "Gone", status="retired", note="Retired.", sections="")
+        write_record(self.directory, 1, "old", "Old", status="superseded", superseded_by=3,
+                     note="2026-12-20: Replaced by ADR-0003. [Full version](https://example.org/old)", sections="")
+        write_record(self.directory, 2, "gone", "Gone", status="retired",
+                     note="2026-12-20: Feature removed. [Full version](https://example.org/gone)", sections="")
         write_record(self.directory, 3, "new", "New", note="Depends on: none\n\nSupersedes ADR-0001.")
         self.assertEqual(self.run_command("index")[0], 0)
         text = self.read_index()
-        self.assertIn("Old — superseded by ADR-0003", text)
+        self.assertIn("Old — superseded by [ADR-0003](./0003-new.md)", text)
         self.assertIn("Gone — retired\n", text)
+
+    def test_partial_replacement_can_link_to_a_later_record(self) -> None:
+        write_record(self.directory, 1, note="Depends on: none\n\n2026-12-20: ADR-0002 replaces part of this choice.")
+        write_record(self.directory, 2, note="Depends on: ADR-0001")
+        self.assertEqual(self.run_command("index")[0], 0)
+        self.assertEqual(self.run_command("check")[0], 0)
 
     def test_refuses_to_write_when_a_record_is_not_valid(self) -> None:
         """No list is written while a record has a problem."""
-        write_record(self.directory, 2, "gap", "Gap")
+        write_record(self.directory, 2, status="invalid")
         self.assertEqual(self.run_command("index")[0], 1)
         self.assertEqual(self.read_index(), INDEX)
 
-    def test_needs_the_markers_in_the_index(self) -> None:
-        """An index without the markers is reported, not overwritten."""
+    def test_duplicate_marker_leaves_index_unchanged(self) -> None:
+        original = INDEX + adr.INDEX_START + "\n"
+        (self.directory / "README.md").write_text(original, encoding="utf-8")
+        self.assertEqual(self.run_command("index")[0], 1)
+        self.assertEqual(self.read_index(), original)
+
+    def test_needs_the_marker_in_the_index(self) -> None:
+        """An index without the marker is reported, not overwritten."""
         (self.directory / "README.md").write_text("# Records\n", encoding="utf-8")
         write_record(self.directory, 1)
         code, errors = self.run_command("index")
         self.assertEqual(code, 1)
-        self.assertIn("needs the two marker lines", errors)
+        self.assertIn("expected exactly one index marker", errors)
 
 
 class CheckTests(RecordTestCase):
@@ -114,26 +129,33 @@ class CheckTests(RecordTestCase):
         self.assertEqual(code, 1)
         self.assertIn("out of date", errors)
 
-    def test_reports_duplicate_and_missing_numbers(self) -> None:
-        """Numbers must be unique and without gaps."""
+    def test_reports_duplicate_numbers(self) -> None:
+        """Numbers must be unique."""
         write_record(self.directory, 1, "first")
         write_record(self.directory, 1, "other-first")
         write_record(self.directory, 3, "third")
         errors = self.run_command("check")[1]
         self.assertIn("number 1 is also used by", errors)
-        self.assertIn("numbers missing: 0002", errors)
+
+    def test_allows_gaps_and_optional_dependencies(self) -> None:
+        write_record(self.directory, 3, note="")
+        self.assertEqual(self.run_command("index")[0], 0)
+        self.assertEqual(self.run_command("check")[0], 0)
 
     def test_rejects_records_that_break_a_rule(self) -> None:
         """Each broken rule gives its own message."""
         cases = [
+            ({"status": "proposed"}, "status must be one of"),
+            ({"status": "retired", "superseded_by": 2}, "only valid for superseded"),
+            ({"status": "retired", "sections": ""}, "needs a note"),
             ({"status": "maybe"}, "status must be one of"),
             ({"status": "superseded"}, "needs superseded_by"),
             ({"status": "superseded", "superseded_by": 9}, "superseded_by 0009 does not exist"),
             ({"status": "superseded", "superseded_by": 1}, "points to itself"),
-            ({"superseded_by": 2}, "only valid for superseded or retired"),
+            ({"superseded_by": 2}, "only valid for superseded"),
             ({"note": "Depends on: ADR-0099"}, "ADR-0099, which does not exist"),
             ({"note": "Depends on: ADR-0002"}, "may only build on older records"),
-            ({"note": ""}, "needs a line 'Depends on: none'"),
+            ({"note": "Depends on: missing"}, "invalid or repeated"),
             ({"sections": SECTIONS.replace("## Revisit when\n\n- Sign.\n", "")}, "sections missing: Revisit when"),
             ({"sections": "## Decision\n\nWhat.\n\n" + SECTIONS.replace("## Decision\n\nWhat.\n\n", "")}, "in the order"),
             ({"sections": SECTIONS + "\n## Notes\n\nText.\n"}, "unknown sections: Notes"),
@@ -208,39 +230,12 @@ class BaseRefTests(RecordTestCase):
         self.assertIn("base ref nope not found", errors)
 
 
-class RenumberTests(RecordTestCase):
-    """Giving a record a new number."""
-
-    def test_moves_the_record_and_updates_references_and_the_list(self) -> None:
-        """The file, its number, its heading, references and the list all change together."""
-        write_record(self.directory, 1, "first", "First")
-        write_record(self.directory, 2, "main-second", "Main second", note="Depends on: ADR-0001")
-        moved = write_record(self.directory, 2, "branch-second", "Branch second", note="Depends on: ADR-0001")
-        other = self.directory.parent / f"{self.directory.name}-elsewhere.md"
-        other.write_text("See ADR-0002 and ADR-00020.", encoding="utf-8")
-        self.addCleanup(other.unlink)
-        self.assertEqual(self.run_command("renumber", moved.name, "3", "--refs", str(other))[0], 0)
-        self.assertFalse(moved.exists())
-        text = (self.directory / "0003-branch-second.md").read_text()
-        self.assertIn("number: 3\n", text)
-        self.assertIn("# ADR-0003: Branch second", text)
-        self.assertEqual(other.read_text(), "See ADR-0003 and ADR-00020.")
-        self.assertIn("- [ADR-0003](./0003-branch-second.md) Branch second", self.read_index())
-
-    def test_refuses_a_used_number_and_an_unknown_file(self) -> None:
-        """Nothing changes when the number is taken or the file does not exist."""
-        write_record(self.directory, 1, "first", "First")
-        write_record(self.directory, 2, "second", "Second")
-        self.assertEqual(self.run_command("renumber", "0002-second.md", "1")[0], 1)
-        self.assertEqual(self.run_command("renumber", "0009-missing.md", "3")[0], 1)
-        self.assertTrue((self.directory / "0002-second.md").exists())
-
-    def test_changes_nothing_when_the_result_would_not_be_valid(self) -> None:
-        """A new number that leaves a gap is refused."""
-        write_record(self.directory, 1, "first", "First")
-        write_record(self.directory, 2, "second", "Second")
-        self.assertEqual(self.run_command("renumber", "0002-second.md", "5")[0], 1)
-        self.assertTrue((self.directory / "0002-second.md").exists())
+    def test_cannot_drop_last_published_record(self) -> None:
+        (self.directory / "0002-main-second.md").unlink()
+        self.assertEqual(self.run_command("index")[0], 0)
+        code, errors = self.run_command("check", "--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("published record missing", errors)
 
 
 if __name__ == "__main__":
