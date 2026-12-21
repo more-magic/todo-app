@@ -60,17 +60,29 @@ class GitHub:
         """Reject partial GraphQL responses, including permission failures."""
         result = self.request("graphql", {"query": query, "variables": variables})
         if result.get("errors"):
-            raise RuntimeError("Project request failed. Check writer project access and board fields.")
+            operation = "move card" if query == MOVE else "read card"
+            error_type = result["errors"][0].get("type")
+            hint = {
+                "FORBIDDEN": "check writer project access",
+                "NOT_FOUND": "check the project number and issue visibility",
+                "RATE_LIMITED": "retry when the API rate limit resets",
+            }.get(error_type, "check writer project access and board fields")
+            raise RuntimeError(f"Cannot {operation} on project {self.project}: {hint}")
         return result["data"]
 
     def read_card(self, number):
         """Locate the issue on the configured project and read the current column."""
         owner, repo = self.repository.split("/")
         data = self.graphql(BOARD, dict(owner=owner, repo=repo, project=self.project, issue=number))
-        project = data["organization"]["projectV2"]
+        project = (data["organization"] or {}).get("projectV2")
         if not project:
             raise RuntimeError("Cannot read the configured organization project")
-        items = data["repository"]["issue"]["projectItems"]["nodes"]
+        issue = (data["repository"] or {}).get("issue")
+        if not issue:
+            raise RuntimeError(f"Cannot read issue #{number} in {self.repository}")
+        if not project.get("field") or "options" not in project["field"]:
+            raise RuntimeError(f"Project {self.project} needs a single-select Status field")
+        items = issue["projectItems"]["nodes"]
         for item in items:
             if item and item["project"] and item["project"]["id"] == project["id"]:
                 status = (item["fieldValueByName"] or {}).get("name")
@@ -84,6 +96,8 @@ class GitHub:
             raise RuntimeError("Card changed before the move")
         field = project["field"]
         options = {option["name"]: option["id"] for option in field["options"]}
+        if target not in options:
+            raise RuntimeError(f"Project {self.project} has no Status option named {target!r}")
         self.graphql(MOVE, {"input": dict(projectId=project["id"], itemId=item, fieldId=field["id"],
                                           value={"singleSelectOptionId": options[target]})})
         if self.read_card(number)[0] != target:

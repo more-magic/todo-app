@@ -1,6 +1,7 @@
 """Rehearse the launcher against an in-memory project, including interrupted requests."""
 
 from pathlib import Path
+import re
 import tomllib
 import unittest
 from unittest.mock import patch
@@ -8,6 +9,7 @@ from unittest.mock import patch
 import launch
 
 BODY = "\r\n".join(f"### {heading}\r\n\r\nAn example\r\n" for heading in launch.HEADINGS)
+NORMAL_BODY = BODY.replace("\r\n", "\n")
 
 
 class Project:
@@ -71,6 +73,18 @@ class LauncherTests(unittest.TestCase):
         """Run one manual wake-up."""
         return launch.launch(self.project, "workflow_dispatch", self.event, self.config)
 
+    def test_workflow_filter_matches_launcher(self):
+        """Keep the pre-run label, status and branch filters aligned with the Python settings."""
+        workflow = (launch.HERE.parents[1] / ".github/workflows/launcher.yml").read_text()
+        label = self.settings["label"]
+        self.assertIn(f"github.event.label.name == '{label}'", workflow)
+        self.assertIn(f"contains(github.event.issue.labels.*.name, '{label}')", workflow)
+        statuses = re.findall(r"github.event.status.name == '([^']+)'", workflow)
+        self.assertCountEqual(statuses, [launch.CONTRACT.ready, launch.PLAN.ready])
+        prefix, suffix = launch.CONTRACT.branch(123).split("123")
+        self.assertIn(f"startsWith(github.head_ref, '{prefix}')", workflow)
+        self.assertIn(f"endsWith(github.head_ref, '{suffix}')", workflow)
+
     def test_replay_after_failure_to_open_draft(self):
         """Reopen the publication step without executing the harness twice."""
         with patch.object(self.project, "open_draft", side_effect=TimeoutError):
@@ -108,10 +122,45 @@ class LauncherTests(unittest.TestCase):
     def test_malformed_form(self):
         """Refuse empty and repeated answers before claiming a card."""
         for body in ("", BODY.replace("An example", "_No response_"), BODY + BODY):
+            self.project.column = "Ready for contract"
             self.project.issue["body"] = body
             with self.assertRaises(ValueError):
                 self.dispatch()
-        self.assertEqual(self.project.column, "Ready for contract")
+            self.assertEqual(self.project.column, "Backlog")
+        self.assertFalse(self.project.files)
+
+    def test_nested_heading_and_crlf(self):
+        """Keep Markdown in answers and normalize the entire intent to LF."""
+        body = BODY.replace("An example", "### Background\r\nAn example", 1)
+        intent = launch.freeze_intent(dict(title="Title", body=body))
+        self.assertEqual(intent, "# Title\n\n" + body.replace("\r\n", "\n") + "\n")
+
+    def test_optional_bug_field_cannot_fill_in_for_examples(self):
+        """Reject empty examples even when the optional bug field has content."""
+        body = BODY.rsplit("An example", 1)[0] + "### Caused by\n#9"
+        with self.assertRaisesRegex(ValueError, "Confirmed examples"):
+            launch.freeze_intent(dict(title="Title", body=body))
+
+    def test_invalid_result_counts_as_failure(self):
+        """Apply the retry cap to a successful exit without usable output."""
+        self.settings["retries"] = 0
+        with patch("launch.run_harness", return_value="success") as run:
+            with self.assertRaisesRegex(RuntimeError, "error"):
+                self.dispatch()
+            with self.assertRaisesRegex(RuntimeError, "exhausted"):
+                self.dispatch()
+            run.assert_called_once()
+        self.assertFalse(self.project.pulls)
+
+    def test_empty_and_undecodable_results(self):
+        """Reject blank and non-UTF-8 files from otherwise successful commands."""
+        for content in (b"", b"  \n", b"\xff"):
+            def write_result(command, workspace, timeout):
+                """Write a malformed result in the simulation directory."""
+                (workspace / "result.md").write_bytes(content)
+                return "success"
+            with patch("launch.run_harness", side_effect=write_result):
+                self.assertEqual(launch.simulate(launch.PLAN, "text", 1), ("error", None))
 
     def test_coding_rehearsal(self):
         """Exercise the short path with the actual simulation process."""
@@ -133,18 +182,48 @@ class LauncherTests(unittest.TestCase):
             clock.return_value = 70
             with self.assertRaisesRegex(RuntimeError, "timeout"):
                 self.dispatch()
-            self.assertIn(BODY, run.call_args.args[1])
+            self.assertIn(NORMAL_BODY, run.call_args.args[1])
             with self.assertRaisesRegex(RuntimeError, "exhausted"):
                 self.dispatch()
             self.assertEqual(run.call_count, 2)
+
+    def contract_event(self):
+        """Build a merge event for the draft our writer created."""
+        pull = dict(merged=True, base={"ref": "main", "repo": {"id": 1}},
+                    head={"ref": launch.CONTRACT.branch(7), "repo": {"id": 1}},
+                    user={"login": self.settings["writer"]})
+        return dict(number=10, pull_request=pull)
+
+    def test_unrelated_merges_do_not_read_the_board(self):
+        """Reject forks, deleted head repositories and unrelated PR authors."""
+        for changes in (dict(user=dict(login="other")), dict(head=dict(repo={"id": 2})), dict(head=dict(repo=None))):
+            event = self.contract_event()
+            event["pull_request"].update(changes)
+            self.assertIsNone(launch.issue_number("pull_request", event, self.settings))
+
+    def test_planner_receives_its_own_retry_budget(self):
+        """A failure inherited from a merged contract cannot spend a planner retry."""
+        self.settings.update(retries=1, retry_delay_seconds=0)
+        with patch("launch.simulate", return_value=("timeout", None)):
+            with self.assertRaisesRegex(RuntimeError, "timeout"):
+                self.dispatch()
+        self.dispatch()
+        branch = launch.CONTRACT.branch(7)
+        self.project.pulls[branch]["merged_at"] = "today"
+        self.project.files["main"] = self.project.files[branch]
+        with patch("launch.simulate", return_value=("timeout", None)):
+            with self.assertRaisesRegex(RuntimeError, "timeout"):
+                launch.launch(self.project, "pull_request", self.contract_event(), self.config)
+        self.dispatch()
+        self.assertIn(launch.PLAN.branch(7), self.project.pulls)
 
     def test_contract_merge(self):
         """Only a verified merge advances once and reuses the original intent."""
         self.dispatch()
         branch = launch.CONTRACT.branch(7)
-        pull = dict(merged=False, base={"ref": "main", "repo": {"id": 1}},
-                    head={"ref": branch, "repo": {"id": 1}}, user={"login": self.settings["writer"]})
-        event = dict(number=10, pull_request=pull)
+        event = self.contract_event()
+        pull = event["pull_request"]
+        pull["merged"] = False
         launch.launch(self.project, "pull_request", event, self.config)
         self.assertEqual(self.project.column, "Contract")
         pull["merged"] = True
@@ -157,4 +236,4 @@ class LauncherTests(unittest.TestCase):
             launch.launch(self.project, "pull_request", event, self.config)
         self.assertEqual(self.project.column, "Coding")
         self.assertEqual(len(self.project.pulls), 2)
-        self.assertIn(BODY, self.project.files[launch.PLAN.branch(7)]["changes/7/intent.md"])
+        self.assertIn(NORMAL_BODY, self.project.files[launch.PLAN.branch(7)]["changes/7/intent.md"])

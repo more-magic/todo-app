@@ -15,6 +15,8 @@ from harness import run_harness
 
 HERE = Path(__file__).resolve().parent
 HEADINGS = ("Goal", "Out of scope", 'What "done" means', "Confirmed examples")
+# The Bug form has one optional field after the required answers.
+FORM_HEADING = re.compile(r"^### (" + "|".join(map(re.escape, (*HEADINGS, "Caused by"))) + r")$", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -39,7 +41,7 @@ def issue_number(event_name, event, settings):
     if event_name == "pull_request":
         pull = event["pull_request"]
         if not (pull["merged"] and pull["base"]["ref"] == "main" and
-                pull["head"]["repo"]["id"] == pull["base"]["repo"]["id"] and
+                (pull["head"]["repo"] or {}).get("id") == pull["base"]["repo"]["id"] and
                 pull["user"]["login"] == settings["writer"]):
             return None
         match = re.fullmatch(r"agent/demo-([1-9][0-9]*)-contract_author", pull["head"]["ref"])
@@ -59,8 +61,8 @@ def issue_number(event_name, event, settings):
 
 def freeze_intent(issue):
     """Require each section shared by the Change and Bug forms exactly once."""
-    body = issue["body"] or ""
-    parts = re.split(r"^### ([^\r\n]+)\r?$", body, flags=re.MULTILINE)
+    body = (issue["body"] or "").replace("\r\n", "\n").replace("\r", "\n")
+    parts = FORM_HEADING.split(body)
     for heading in HEADINGS:
         answers = [text.strip() for title, text in zip(parts[1::2], parts[2::2]) if title == heading]
         if len(answers) != 1 or answers[0] in ("", "_No response_"):
@@ -77,14 +79,19 @@ def simulate(stage, intent, timeout):
         (workspace / "intent.md").write_text(intent)
         command = [sys.executable, "-I", str(HERE / "simulate.py"), stage.role]
         outcome = run_harness(command, workspace, timeout)
-        output = (workspace / "result.md").read_text() if outcome == "success" else None
-        return outcome, output
+        if outcome != "success":
+            return outcome, None
+        try:
+            output = (workspace / "result.md").read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return "error", None
+        return ("success", output) if output.strip() else ("error", None)
 
 
-def next_attempt(github, branch, folder, settings):
-    """Honor durable failure records without sleeping on the runner."""
+def next_attempt(github, branch, folder, role, settings):
+    """Read only this role's failures so merged contracts cannot consume planner retries."""
     for attempt in range(1, settings["retries"] + 2):
-        path = f"{folder}/failure-{attempt}.json"
+        path = f"{folder}/{role}-failure-{attempt}.json"
         failure = github.read_file(branch, path)
         if failure is None:
             return path, attempt
@@ -106,17 +113,26 @@ def rehearse(github, issue, column, stage, config):
         raise RuntimeError("Real agents require the sandbox")
     if github.find_pull(branch):
         return "Pull request already exists"
-    if column == stage.ready:
-        if github.read_file("main", intent_path) is None:
-            freeze_intent(issue)
-        github.move_card(number, column, stage.active)
-    github.start_branch(branch)
+    # Validate before claiming a new card. Retries always use the snapshot if one exists.
     intent = github.read_file(branch, intent_path)
     if intent is None:
-        intent = freeze_intent(issue)
+        intent = github.read_file("main", intent_path)
+    if intent is None:
+        try:
+            intent = freeze_intent(issue)
+        except ValueError:
+            github.move_card(number, column, "Backlog")
+            raise
+    if column == stage.ready:
+        github.move_card(number, column, stage.active)
+    github.start_branch(branch)
+    saved = github.read_file(branch, intent_path)
+    if saved is None:
         github.create_file(branch, intent_path, intent, f"Freeze intent for #{number}")
+    elif saved != intent:
+        raise RuntimeError("Frozen intent changed during pickup")
     if github.read_file(branch, result_path) is None:
-        attempt = next_attempt(github, branch, folder, settings)
+        attempt = next_attempt(github, branch, folder, stage.role, settings)
         if not attempt:
             return "Retry delay has not elapsed"
         failure_path, count = attempt

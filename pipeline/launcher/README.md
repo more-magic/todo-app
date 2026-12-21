@@ -33,8 +33,15 @@ GitHub serializes agent jobs and queues up to 100 pending jobs. Each job
 rereads the issue and card. A maintainer can dispatch again after a missed
 event. No schedule polls an idle board.
 
+An incomplete form returns to **Backlog** before the launcher starts the
+simulation. Correct the missing answer, move the issue back to a ready column
+and dispatch manually. The snapshot preserves Markdown inside answers and
+uses LF line endings. Headings that match form fields are reserved.
+
 The branch name identifies the issue and stage. The first file freezes the intent.
 A failed command records its outcome and earliest retry time on the branch.
+Each role has its own retry budget. A successful exit with no readable,
+nonempty UTF-8 result also counts as a failure.
 Dispatch manually after the delay to retry within the configured cap. There is
 no automatic retry timer yet. A saved result lets a later dispatch open the PR
 without rerunning the command. An existing PR, even a closed one, stops replay.
@@ -42,18 +49,31 @@ Use a new issue for a new rehearsal.
 
 An eligible contract merge is checked against the writer, branch, PR number,
 merge state and intent on main. The same run advances the card and starts the
-planner rehearsal. The short path also accepts a directly queued test issue.
-This shortcut is only safe for the fixed simulation.
+planner rehearsal. Keep this transition in the local tests during rehearsal.
+
+## Remaining work for the supervised loop
+
+- Mark exhausted cards for the maintainer. Today the job fails and the
+  failure record stays on the branch.
+- Enforce the separate two-card limit in **Coding** and select the next
+  eligible card when capacity returns. The current queue serializes the
+  entire job, including board operations, in GitHub's queue order.
+- Verify the merged contract on coding pickup except for a confirmed
+  trivial change. The rehearsal accepts a directly queued test issue.
+- Decide how to wake delayed retries without keeping a runner occupied.
 
 ## Before running a model
 
 The subprocess wrapper is **not a sandbox**. It runs only the checked-in
 simulator. Do not substitute an agent command. A real run needs a fresh Docker
 Sandbox, the subscription mixin, locked inputs, scanning before publication,
-and separate credentials for publishing. The current snapshot commit and
+and separate credentials for publishing. The simulation discards command
+output. A live harness needs a private output file and a scan before sharing
+any transcript. The current snapshot commit and
 failure files are rehearsal bookkeeping, not the final implementation PR layout.
 
-Role descriptions live in `pipeline/roles/`. Project model choices live in
+The role files in `pipeline/roles/` are placeholders. The simulator only
+checks that each file is nonempty. Project model choices live in
 `pipeline.toml`. Implementation waits for a judge decision on the plan commit.
 A future advisory reviewer should run in a fresh session after checks pass,
 read the exact commit and project guidelines, and return findings for the judge

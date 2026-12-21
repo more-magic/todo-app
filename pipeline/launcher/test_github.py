@@ -1,7 +1,8 @@
 """Check the project API boundary without touching a board."""
 
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, call
+from urllib.error import HTTPError
 
 from github import GitHub
 
@@ -42,8 +43,100 @@ class ProjectTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "verify"):
             self.github.move_card(7, "Ready for coding", "Coding")
 
+    def test_missing_column_names_the_target(self):
+        """Explain which project and column need attention before any write."""
+        self.github.request.return_value = self.board("Backlog")
+        with self.assertRaisesRegex(RuntimeError, "Project 2.*Contract"):
+            self.github.move_card(7, "Backlog", "Contract")
+        self.github.request.assert_called_once()
+
+    def test_move_error_names_the_operation_without_echoing_response_text(self):
+        """Distinguish a write permission failure without leaking a GitHub payload."""
+        denied = dict(errors=[dict(type="FORBIDDEN", message="private payload")])
+        self.github.request.side_effect = [self.board("Ready for coding"), denied]
+        with self.assertRaisesRegex(RuntimeError, "move card.*project access") as error:
+            self.github.move_card(7, "Ready for coding", "Coding")
+        self.assertNotIn("private payload", str(error.exception))
+
     def test_partial_response_is_not_a_success(self):
         """Handle GraphQL errors even when the response also contains data."""
         self.github.request.return_value = dict(self.board("Coding"), errors=[dict(message="denied")])
         with self.assertRaisesRegex(RuntimeError, "project access"):
             self.github.read_card(7)
+
+
+class RestTests(unittest.TestCase):
+    """Check repository REST operations without contacting GitHub."""
+
+    def setUp(self):
+        """Replace the HTTP boundary with a mock."""
+        self.github = GitHub("org/repo", "unused", 2)
+        self.github.request = Mock()
+
+    def test_read_file_missing_and_denied(self):
+        """Only a 404 means the file is absent."""
+        self.github.request.side_effect = [
+            HTTPError("url", 404, "missing", {}, None),
+            HTTPError("url", 403, "denied", {}, None),
+        ]
+        self.assertIsNone(self.github.read_file("work", "file"))
+        with self.assertRaises(HTTPError) as error:
+            self.github.read_file("work", "file")
+        self.assertEqual(error.exception.code, 403)
+
+    def test_read_file_decodes_content(self):
+        """Decode a file from the requested branch."""
+        self.github.request.return_value = {"encoding": "base64", "content": "aGVsbG8="}
+        self.assertEqual(self.github.read_file("work", "file"), "hello")
+        self.github.request.assert_called_once_with("repos/org/repo/contents/file?ref=work", None, None)
+
+    def test_create_file_uses_put_without_sha(self):
+        """Create a base64 file on the branch without an overwrite SHA."""
+        self.github.create_file("work", "file", "hello", "add file")
+        self.github.request.assert_called_once_with(
+            "repos/org/repo/contents/file",
+            dict(branch="work", message="add file", content="aGVsbG8="), "PUT",
+        )
+
+    def test_start_branch_creates_from_main_when_missing(self):
+        """Create a missing branch from the current main SHA."""
+        self.github.request.side_effect = [
+            HTTPError("url", 404, "missing", {}, None), {"object": {"sha": "abc"}}, {},
+        ]
+        self.github.start_branch("work")
+        self.assertEqual(self.github.request.call_args_list, [
+            call("repos/org/repo/git/ref/heads/work", None, None),
+            call("repos/org/repo/git/ref/heads/main", None, None),
+            call("repos/org/repo/git/refs", {"ref": "refs/heads/work", "sha": "abc"}, None),
+        ])
+
+    def test_start_branch_reuses_existing_and_propagates_errors(self):
+        """Reuse an existing branch and propagate non-404 failures."""
+        self.github.request.return_value = {"object": {"sha": "existing"}}
+        self.github.start_branch("work")
+        self.github.request.assert_called_once()
+        self.github.request.side_effect = HTTPError("url", 403, "denied", {}, None)
+        with self.assertRaises(HTTPError):
+            self.github.start_branch("work")
+        self.assertEqual(self.github.request.call_count, 2)
+
+    def test_find_pull_includes_closed_and_rejects_multiple(self):
+        """Return a closed pull and reject ambiguous matches."""
+        closed = {"number": 7, "state": "closed"}
+        self.github.request.side_effect = [[], [closed], [closed, {"number": 8}]]
+        self.assertIsNone(self.github.find_pull("work"))
+        self.assertEqual(self.github.find_pull("work"), closed)
+        with self.assertRaisesRegex(RuntimeError, "Multiple pull"):
+            self.github.find_pull("work")
+        self.assertEqual(self.github.request.call_args.args[0],
+                         "repos/org/repo/pulls?state=all&head=org%3Awork&base=main")
+
+    def test_open_draft_marks_pull_as_draft(self):
+        """Open an unmerged draft against main with issue context."""
+        self.github.request.return_value = {"number": 9}
+        self.assertEqual(self.github.open_draft(7, "work", "coder"), {"number": 9})
+        self.github.request.assert_called_once_with("repos/org/repo/pulls", {
+            "head": "work", "base": "main", "draft": True,
+            "title": "Rehearse the coder for issue #7",
+            "body": "Part of #7\n\nSimulation only. No real agent ran. Keep this draft unmerged.",
+        }, None)
