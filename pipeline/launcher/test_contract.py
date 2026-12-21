@@ -21,7 +21,8 @@ class ContractTests(unittest.TestCase):
     def setUp(self):
         """Create a labeled issue with a frozen contract rehearsal."""
         self.settings = dict(maintainer="owner", label="demo")
-        self.config = dict(launcher=self.settings, contract_run=dict(model="sonnet", timeout_seconds=30))
+        self.author = dict(live=True, model="sonnet", timeout_seconds=30)
+        self.config = dict(launcher=self.settings, roles=dict(contract_author=self.author, planner=dict(live=False)))
         self.project = Project(self.settings)
         self.project.column = "Contract"
         self.intent = launch.format_validated_intent(self.project.issue)
@@ -29,8 +30,32 @@ class ContractTests(unittest.TestCase):
 
     def request_live_contract(self, actor="owner"):
         """Request the manual author scenario."""
-        args = launch.parse_arguments(["author-contract", "--issue", "7"])
+        args = launch.parse_arguments(["run", "--role", "contract_author", "--issue", "7"])
         return launch.run_scenario(self.project, self.config, args, actor)
+
+    def test_reject_invalid_roles_before_accessing_github(self):
+        """Refuse typos, unsafe names, disabled roles and roles without handlers."""
+        self.config["roles"]["../contract_author"] = self.author
+        self.config["roles"]["reviewer"] = self.author
+        for role, reason in (("typo", "Unknown"), ("../contract_author", "Unknown"),
+                             ("planner", "disabled"), ("reviewer", "No live handler")):
+            args = launch.parse_arguments(["run", "--role", role, "--issue", "7"])
+            with patch.object(self.project, "repo") as api, self.assertRaisesRegex(ValueError, reason):
+                launch.run_scenario(self.project, self.config, args, "owner")
+            api.assert_not_called()
+
+    def test_validate_live_settings(self):
+        """Reject ambiguous enablement, missing models and invalid timeouts."""
+        for overrides in (dict(live="true"), dict(model=""), dict(model="simulation"),
+                          dict(timeout_seconds=0), dict(timeout_seconds=True)):
+            with patch.dict(self.author, overrides), self.assertRaises(ValueError):
+                self.request_live_contract()
+
+    def test_use_selected_role_settings(self):
+        """Pass the selected model and timeout to the live handler."""
+        with patch("launch.create_draft_contract_pull_request") as publish:
+            self.request_live_contract()
+            publish.assert_called_once_with(self.project, 7, self.intent, self.author)
 
     def test_only_matching_intent_reaches_author(self):
         """Reject unauthorized requests, stale cards and changed or missing snapshots."""
@@ -92,7 +117,7 @@ fi
             (home / "response").write_text(RESULT)
             env = dict(ENV, PATH=f"{root}:{os.environ['PATH']}", GH_TOKEN="never-forward", HOME=str(home))
             with patch.dict(os.environ, env):
-                result = contract.run_contract_author(workspace, self.intent, self.config["contract_run"])
+                result = contract.run_contract_author(workspace, self.intent, self.author)
             self.assertEqual(result, ("A criterion", TESTS))
 
     def test_scan_failure_blocks_publication(self):

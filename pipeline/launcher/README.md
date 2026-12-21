@@ -83,6 +83,12 @@ planner rehearsal. Keep this transition in the local tests during rehearsal.
 
 ## Author a real contract
 
+The manual workflow defaults to `rehearsal`. Selecting a live role invokes
+`python3 pipeline/launcher/launch.py run --role contract_author --issue 13`
+for issue 13. Only roles configured with `live = true` and a supported handler
+can run. The planner is rehearsal-only. The handler checks the current column
+before using its fixed role file and sandbox script.
+
 For the first trial use a public repository and a disposable Ubuntu runner
 with KVM. The sandbox policy allows outbound GET requests, so do not use
 this configuration on private code. The writer environment must allow only
@@ -96,7 +102,7 @@ the review environment is unavailable to this workflow.
 1. Complete the contract rehearsal above. Close the simulation PR without
    merging it and retain the branch, label and issue in **Contract**.
 2. Run **supervised launcher** manually on main, supply the issue number
-   and check **live_contract**. This opt-in uses subscription capacity.
+   and choose **contract_author** under **Role**. This opt-in uses subscription capacity.
    The launcher compares the issue to the rehearsal snapshot.
 3. Look for a draft on `agent/contract-<issue>`. Review the frozen intent,
    criteria, assumptions and proposed Python tests. The host checks syntax,
@@ -107,7 +113,7 @@ The sandbox receives a disposable copy of tracked files without Git metadata.
 Claude Code uses read-only tools. The kit supplies a placeholder in the VM,
 and the sandbox proxy supplies the subscription token. Only the writer on
 the host publishes. The real run uses the model and timeout under
-`[contract_run]`. It makes one attempt per manual dispatch. Repeating after
+`[roles.contract_author]`. It makes one attempt per manual dispatch. Repeating after
 publication reuses the saved branch. Repeating before publication can spend
 another model call. No transcript is uploaded.
 
