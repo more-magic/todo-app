@@ -1,0 +1,7 @@
+{
+  "name": "pull_request_target for the Claude review",
+  "target": "actions",
+  "enforcement": "active",
+  "conditions": {"workflow_path": {"include": [".github/workflows/claude-review.yml"], "exclude": []}},
+  "rules": [{"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request_target"]}}]
+}
