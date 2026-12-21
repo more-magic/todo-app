@@ -3,11 +3,12 @@
 /pipeline/       @DenesPal
 /pipeline.toml   @DenesPal
 /app/**/contract/ @DenesPal
-AGENTS.md        @DenesPal
-CLAUDE.md        @DenesPal
-.claude/         @DenesPal
 /docs/           @DenesPal
 /docs/reference/
 /docs/user-guide/
 /docs/operations/
 /docs/development/
+# Last, so that these are also protected inside the open folders above.
+AGENTS.md        @DenesPal
+CLAUDE.md        @DenesPal
+.claude/         @DenesPal

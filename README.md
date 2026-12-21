@@ -5,4 +5,4 @@ A to-do app and the reference implementation of an agent-driven delivery pipelin
 - `pipeline/`: the pipeline; it never refers to the app.
 - `app/`: the example application (not started).
 
-Status: early. The pipeline does not run yet.
+Status: early. We are still working on the pipeline and the scaffold of the example application.
