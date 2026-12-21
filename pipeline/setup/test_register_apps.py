@@ -151,7 +151,7 @@ class FederationPolicies(unittest.TestCase):
         installation = {"app_slug": f"org-{role}", "html_url": "https://github.com/organizations/org/settings/installations/1"}
         return r.describe_federation_policy("org", "org/repo", "main", role, installation)
 
-    def test_each_app_trusts_one_workflow_on_the_default_branch_for_one_event(self):
+    def test_bootstrap_policies_keep_their_original_scopes(self):
         """The judge trusts judge.yml on pull_request_target; the writer trusts open-pull-request.yml on workflow_dispatch."""
         judge, writer = self.policy("judge"), self.policy("writer")
         self.assertIn(".github/workflows/judge.yml", judge)
@@ -163,6 +163,16 @@ class FederationPolicies(unittest.TestCase):
             self.assertIn("Repository:      org/repo", text)
             self.assertIn(f"environment = {role}", text)
             self.assertIn(f"settings/apps/org-{role}", text)
+
+    def test_rehearsal_policy_only_applies_to_writer(self):
+        """Keep the rehearsal separate from the judge and the bootstrap workflow."""
+        path = ".github/workflows/launcher.yml"
+        self.assertNotIn(path, self.policy("judge"))
+        self.assertIn(path, self.policy("writer"))
+        self.assertIn("only workflow_dispatch, issues and pull_request", self.policy("writer"))
+        workflow = (r.TEMPLATES.parents[2] / path).read_text()
+        self.assertIn("name: writer", workflow)
+        self.assertIn("id-token: write", workflow)
 
     def test_the_trusted_workflows_exist_and_ask_for_an_oidc_token(self):
         """Each trusted workflow file exists, asks for id-token, and stores no private key."""
