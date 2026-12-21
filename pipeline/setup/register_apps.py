@@ -6,7 +6,7 @@ workflows sign in as these apps with workload federation: GitHub Actions gives t
 short-lived OIDC token, and a policy on the app decides which workflow runs it trusts.
 
 For each app, the script:
-- finds the app installed in the organisation by its name. If there is none, it registers
+- finds the app installed in the organisation by its name, through the slug GitHub makes of it. If there is none, it registers
   the app through GitHub's app manifest flow, and waits until the app is installed on
   selected repositories. The private key that GitHub makes at registration is dropped,
   never stored. If the app exists, the script checks it and stops on any difference;
@@ -20,7 +20,7 @@ it; for every repository, add it to both installations and add both policies.
 
 Needs gh (logged in as an owner of the organisation) and a browser on this computer.
 
-Usage: register_apps.py OWNER/REPO JUDGE_APP_NAME WRITER_APP_NAME
+Usage: register_apps.py OWNER/REPO "JUDGE APP NAME" "WRITER APP NAME"
 """
 
 import http.server
@@ -65,8 +65,7 @@ def main(argv):
         default_branch = gh(["api", f"repos/{repository}", "--jq", ".default_branch"]).strip()
         for role, name in (("judge", judge_name), ("writer", writer_name)):
             print(f"\n--- The {role} app: {name}")
-            check_app_name(name)
-            installation = find_installation_by_name(organisation, name)
+            installation = find_installation_by_slug(organisation, slug_from_name(name))
             if installation:
                 check_existing_app(role, installation)
             else:
@@ -111,10 +110,12 @@ def check_existing_app(role, installation):
 # --- Pieces without side effects ---
 
 
-def check_app_name(name):
-    """Raise SetupError unless the name is lower case letters, digits and dashes, so that it is also the slug."""
-    if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name):
-        raise SetupError(f"app name {name!r}: use lower case letters, digits and dashes only")
+def slug_from_name(name):
+    """Return the slug GitHub makes from an app name: lower case, with a dash for every run of other characters."""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    if not slug or len(name) > 34:
+        raise SetupError(f"app name {name!r}: GitHub needs 1 to 34 characters, with letters or digits")
+    return slug
 
 
 def find_app_problems(expected, installation, visible_without_login):
@@ -207,10 +208,10 @@ def app_visible_without_login(name):
         raise SetupError(f"could not check whether {name} is public: {error}") from error
 
 
-def find_installation_by_name(organisation, name):
-    """Return the installation in the organisation of the app with this name, or None."""
+def find_installation_by_slug(organisation, slug):
+    """Return the installation in the organisation of the app with this slug, or None."""
     lines = gh(["api", f"orgs/{organisation}/installations", "--paginate", "--jq", ".installations[]"]).splitlines()
-    return next((i for i in map(json.loads, lines) if i["app_slug"] == name), None)
+    return next((i for i in map(json.loads, lines) if i["app_slug"] == slug), None)
 
 
 def prepare_environment(repository, role, default_branch, client_id):
@@ -242,7 +243,7 @@ def wait_for_installation(organisation, app):
     warned = False
     deadline = time.monotonic() + INSTALL_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
-        installation = find_installation_by_name(organisation, app["slug"])
+        installation = find_installation_by_slug(organisation, app["slug"])
         if installation and installation["repository_selection"] == "selected":
             print("Installed on selected repositories.")
             return installation

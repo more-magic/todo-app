@@ -40,6 +40,16 @@ class Manifests(unittest.TestCase):
         self.assertIn("organizations/org/settings/apps/new?state=state", page)
 
 
+class Names(unittest.TestCase):
+    def test_the_slug_follows_githubs_rule(self):
+        """Spaces and other characters become one dash; letters become lower case."""
+        self.assertEqual(r.slug_from_name("more-magic judge"), "more-magic-judge")
+        self.assertEqual(r.slug_from_name("More Magic  Writer!"), "more-magic-writer")
+        for bad in ("", "---", "x" * 35):
+            with self.assertRaises(r.SetupError):
+                r.slug_from_name(bad)
+
+
 class ExistingApps(unittest.TestCase):
     def good(self):
         """Return the inputs of an installed app that matches the judge's template."""
