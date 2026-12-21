@@ -21,8 +21,10 @@ Steps that need a person in the browser: for a new app, click "Create GitHub App
 it; for every repository, add it to both installations and add both policies.
 
 Needs gh (logged in as an owner of the organisation) and a browser signed in to GitHub. The
-script serves the registration page on 127.0.0.1. When it runs in a container, pass the
-container's address with --listen, and open the printed page in a browser on the host.
+script prints the address of its registration page: open it in that browser. In a container
+the page is served on the container's own address, so that a browser on the host can open it;
+--listen picks another address. GitHub then sends the browser back to the script. If that page
+cannot load, paste its whole address into the script's terminal.
 
 Usage: register_apps.py [--listen ADDRESS] OWNER/REPO "JUDGE APP NAME" "WRITER APP NAME"
 """
@@ -31,6 +33,7 @@ import http.server
 import json
 import re
 import secrets
+import socket
 import subprocess
 import sys
 import threading
@@ -58,7 +61,7 @@ class SetupError(Exception):
 
 def main(argv):
     """Connect the repository named on the command line to both apps; return the exit code."""
-    listen = "127.0.0.1"
+    listen = default_listen_address()
     if len(argv) > 2 and argv[1] == "--listen":
         listen, argv = argv[2], argv[:1] + argv[3:]
     if len(argv) != 4 or argv[1].count("/") != 1:
@@ -202,6 +205,14 @@ def describe_federation_policy(organisation, repository, default_branch, role, i
      Its branch rule still applies either way."""
 
 
+def code_from_redirect(address, state):
+    """Return the code from GitHub's redirect address, or None if it is not the redirect for this state."""
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(address.strip()).query)
+    if query.get("state") == [state] and query.get("code"):
+        return query["code"][0]
+    return None
+
+
 def build_form_page(organisation, manifest, state):
     """Return the local page that sends the manifest to GitHub."""
     action = f"https://github.com/organizations/{organisation}/settings/apps/new?state={state}"
@@ -256,6 +267,17 @@ def prepare_environment(repository, role, default_branch):
                          + "\n  - ".join(problems)
                          + "\nReview and remove these rules in the repository's environment settings, then run this script again.")
     print(f"Environment {role}: only the branch {default_branch} can use it.")
+
+
+def read_pasted_redirect(state, received, done):
+    """Read addresses pasted in the terminal until one is GitHub's redirect for this registration."""
+    for line in sys.stdin:
+        code = code_from_redirect(line, state)
+        if code:
+            received["code"] = code
+            done.set()
+            return
+        print("That is not the address GitHub sent back for this app; paste the whole address.")
 
 
 def store_client_id(repository, role, client_id):
@@ -332,8 +354,9 @@ def run_manifest_flow(organisation, manifest, listen):
     print(f"In the browser: check the name and click 'Create GitHub App'. If no page opened, open {page}")
     if listen == "127.0.0.1":
         webbrowser.open(page)
-    print("If GitHub's redirect back cannot load, copy the whole address from the browser's address bar\n"
-          f"and open it on this computer, with 127.0.0.1:{port} in place of the address and port.")
+    if sys.stdin.isatty():
+        print("If GitHub's page after 'Create GitHub App' cannot load, paste its whole address here and press Enter.")
+        threading.Thread(target=read_pasted_redirect, args=(state, received, done), daemon=True).start()
     if not done.wait(timeout=55 * 60):  # GitHub's code is valid for one hour
         server.shutdown()
         raise SetupError("no answer from GitHub within 55 minutes")
@@ -342,6 +365,13 @@ def run_manifest_flow(organisation, manifest, listen):
 
 
 # --- Helpers ---
+
+
+def default_listen_address():
+    """Return where to serve the registration page: this computer, or in a container the container's own address."""
+    if Path("/.dockerenv").exists():
+        return socket.gethostbyname(socket.gethostname())  # the host can reach it, unlike the container's 127.0.0.1
+    return "127.0.0.1"
 
 
 def gh_succeeds(arguments):

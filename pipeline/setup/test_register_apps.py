@@ -42,6 +42,16 @@ class Manifests(unittest.TestCase):
         self.assertIn("organizations/org/settings/apps/new?state=state", page)
 
 
+class Redirects(unittest.TestCase):
+    def test_the_code_is_taken_only_with_this_state(self):
+        """A pasted address gives its code only when its state is this registration's."""
+        address = "http://172.25.1.2:4000/done?code=abc&state=s1\n"
+        self.assertEqual(r.code_from_redirect(address, "s1"), "abc")
+        self.assertIsNone(r.code_from_redirect(address, "s2"))
+        self.assertIsNone(r.code_from_redirect("http://x/done?state=s1", "s1"))
+        self.assertIsNone(r.code_from_redirect("not an address", "s1"))
+
+
 class Names(unittest.TestCase):
     def test_the_slug_follows_githubs_rule(self):
         """Spaces and other characters become one dash; letters become lower case."""
