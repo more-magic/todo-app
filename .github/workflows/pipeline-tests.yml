@@ -1,6 +1,11 @@
 # Tests of the pipeline's own code. No secrets; the result is information for the reviewer.
 name: pipeline tests
-on: pull_request
+on:
+  pull_request:
+    paths: # not a required check, so a pull request that skips it can still merge
+      - pipeline/**
+      - pipeline.toml
+      - .github/**
 
 permissions:
   contents: read

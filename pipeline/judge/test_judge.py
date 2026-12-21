@@ -116,11 +116,12 @@ class Comments(unittest.TestCase):
 class FakeGitHub:
     """A GitHub that answers from fixed data and records what the judge sends."""
 
-    def __init__(self, files, head="abc", after="abc", count=None, base="main", fail_on=None):
+    def __init__(self, files, head="abc", after="abc", count=None, base="main", fail_on=None, status="none"):
         """Set up the answers; `head` and `after` are the commits of the two reads of the pull request."""
         self.files, self.heads, self.base, self.fail_on = files, iter([head, after]), base, fail_on
         self.count = len(files) if count is None else count
         self.sent = []
+        self.status = status  # the `policy` status that GitHub holds for the commit
 
     def get_pull_request(self, number):
         """Return a pull request at the next commit in the list."""
@@ -145,7 +146,9 @@ class FakeGitHub:
         self.sent.append(f"issues/{number}/comments")
 
     def set_policy_status(self, sha, state, description, run_url):
-        """Record the status."""
+        """Record the status, unless writing this state is the call that should fail."""
+        self.fail(f"status {state}")
+        self.status = state
         self.sent.append(f"statuses/{sha} {state}")
 
     def fail(self, call):
@@ -168,7 +171,7 @@ class Runs(unittest.TestCase):
         for count in (1, 100, 101, 250):
             code, sent = self.run_judge([changed_file(f"docs/development/{n}") for n in range(count)])
             self.assertEqual(code, 0)
-            self.assertEqual(sent, ["issues/7/comments", "statuses/abc success"])
+            self.assertEqual(sent, ["statuses/abc pending", "issues/7/comments", "statuses/abc success"])
 
     def test_every_problem_gives_an_error_status(self):
         one = [changed_file("a")]
@@ -178,7 +181,22 @@ class Runs(unittest.TestCase):
         ):
             code, sent = self.run_judge(one, **problem)
             self.assertEqual(code, 1, problem)
-            self.assertEqual(sent, ["statuses/abc error"], problem)
+            self.assertEqual(sent, ["statuses/abc pending", "statuses/abc error"], problem)
+
+    def test_a_failed_final_status_on_a_green_commit_leaves_it_blocked(self):
+        """A rerun on a green commit sets pending; if the final write fails, pending stays and the run fails."""
+        github = FakeGitHub([changed_file("a")], fail_on="status success", status="success")
+        with mock.patch("builtins.print"), self.assertRaises(OSError):
+            j.judge_and_set_status(github, 7, "abc", "https://example.com")
+        self.assertEqual(github.status, "pending")
+        self.assertEqual(github.sent, ["statuses/abc pending", "issues/7/comments"])
+
+    def test_a_failed_pending_status_still_tries_the_error_status(self):
+        """If pending cannot be set, the judge does not judge, and tries to set error."""
+        github = FakeGitHub([changed_file("a")], fail_on="status pending", status="success")
+        with mock.patch("builtins.print"):
+            self.assertEqual(j.judge_and_set_status(github, 7, "abc", "https://example.com"), 1)
+        self.assertEqual(github.sent, ["statuses/abc error"])
 
 
 if __name__ == "__main__":

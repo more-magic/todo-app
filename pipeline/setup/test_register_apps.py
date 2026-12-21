@@ -1,6 +1,8 @@
 """Run from the repository root: python3 -m unittest discover pipeline/setup"""
 
+import json
 import unittest
+from unittest import mock
 
 import register_apps as r
 
@@ -76,6 +78,61 @@ class ExistingApps(unittest.TestCase):
         ]
         for key, value in changes:
             self.assertEqual(len(r.find_app_problems(**{**self.good(), key: value})), 1, key)
+
+
+class Environments(unittest.TestCase):
+    CUSTOM = {"protected_branches": False, "custom_branch_policies": True}
+
+    def run_prepare(self, branch_policies, exists=True, deployment_policy=CUSTOM):
+        """Run prepare_environment against a mocked gh; return the gh calls that change something."""
+        changes = []
+
+        def fake_gh(arguments, stdin=None):
+            """Answer reads from the fixed data, and record writes."""
+            if "-X" in arguments:
+                changes.append(arguments)
+                return ""
+            if arguments[-1] == ".deployment_branch_policy":
+                return json.dumps(deployment_policy)
+            if arguments[-1] == ".branch_policies[]":
+                return "\n".join(json.dumps(policy) for policy in branch_policies)
+            raise AssertionError(arguments)
+
+        with mock.patch.object(r, "gh", fake_gh), mock.patch.object(r, "gh_succeeds", lambda arguments: exists), \
+                mock.patch("builtins.print"):
+            r.prepare_environment("org/repo", "judge", "main")
+        return changes
+
+    def test_only_the_default_branch_passes(self):
+        """One branch rule named after the default branch is accepted, and nothing is changed."""
+        self.assertEqual(self.run_prepare([{"name": "main", "type": "branch"}]), [])
+
+    def test_an_extra_branch_stops_the_setup_without_changes(self):
+        """A second branch rule is reported, not deleted."""
+        with self.assertRaises(r.SetupError) as stop:
+            self.run_prepare([{"name": "main", "type": "branch"}, {"name": "agent/*", "type": "branch"}])
+        self.assertIn("'agent/*'", str(stop.exception))
+
+    def test_a_tag_with_the_default_branch_name_stops_the_setup(self):
+        """A tag rule named main is not the branch main."""
+        for policies in ([{"name": "main", "type": "tag"}],
+                         [{"name": "main", "type": "branch"}, {"name": "main", "type": "tag"}]):
+            with self.assertRaises(r.SetupError) as stop:
+                self.run_prepare(policies)
+            self.assertIn("a tag rule 'main'", str(stop.exception))
+
+    def test_other_branch_settings_stop_the_setup(self):
+        """No list of branches, or protected branches instead of a list, are reported."""
+        for deployment_policy in (None, {"protected_branches": True, "custom_branch_policies": False}):
+            with self.assertRaises(r.SetupError):
+                self.run_prepare([{"name": "main", "type": "branch"}], deployment_policy=deployment_policy)
+
+    def test_a_missing_environment_is_created_for_the_default_branch(self):
+        """A new environment gets a list of branches with only the default branch."""
+        changes = self.run_prepare([{"name": "main", "type": "branch"}], exists=False)
+        self.assertEqual(len(changes), 2)
+        self.assertIn("name=main", changes[1])
+        self.assertIn("type=branch", changes[1])
 
 
 class FederationPolicies(unittest.TestCase):

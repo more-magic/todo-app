@@ -8,14 +8,14 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: judge-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   judge:
     # "edited" matters only when the target branch changed, not for a new title or text.
     if: github.event.action != 'edited' || github.event.changes.base
+    # Here and not on the workflow, so that a skipped run for a title edit cannot cancel a running judge.
+    concurrency:
+      group: judge-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:

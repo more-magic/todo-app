@@ -10,8 +10,10 @@ For each app, the script:
   the app through GitHub's app manifest flow, and waits until the app is installed on
   selected repositories. The private key that GitHub makes at registration is dropped,
   never stored. If the app exists, the script checks it and stops on any difference;
-- creates the environment for the app in the repository, usable only from the default
-  branch, and stores the app's client ID in it. A private key left there from before is deleted;
+- first creates the environment for each app in the repository if it is missing, and checks that
+  only the default branch can use it: exactly one rule, of type branch, with the default branch's
+  name. On any other rule it stops before registering anything, so that a person can review it;
+- stores the app's client ID in its environment. A private key left there from before is deleted;
 - prints the workload federation policy to add on the app's settings page. GitHub has no API
   for these policies, and an app can have at most 10, so one app pair serves at most 10 repositories.
 
@@ -63,14 +65,17 @@ def main(argv):
     try:
         check_owner_is_organisation(organisation)
         default_branch = gh(["api", f"repos/{repository}", "--jq", ".default_branch"]).strip()
-        for role, name in (("judge", judge_name), ("writer", writer_name)):
+        roles = (("judge", judge_name), ("writer", writer_name))
+        for role, _ in roles:  # first, so that nothing is registered for a repository with loose environments
+            prepare_environment(repository, role, default_branch)
+        for role, name in roles:
             print(f"\n--- The {role} app: {name}")
             installation = find_installation_by_slug(organisation, slug_from_name(name))
             if installation:
                 check_existing_app(role, installation)
             else:
                 installation = register_and_install_app(organisation, role, name)
-            prepare_environment(repository, role, default_branch, installation["client_id"])
+            store_client_id(repository, role, installation["client_id"])
             policies.append(describe_federation_policy(organisation, repository, default_branch, role, installation))
     except SetupError as error:
         print(f"error: {error}", file=sys.stderr)
@@ -129,6 +134,21 @@ def find_app_problems(expected, installation, visible_without_login):
         problems.append(f"events are {installation['events']}, expected {expected['default_events']}")
     if installation["repository_selection"] != "selected":
         problems.append("it is installed on all repositories; it must be on selected repositories only")
+    return problems
+
+
+def find_environment_problems(deployment_policy, branch_policies, default_branch):
+    """Return every rule that lets more than the default branch use an environment, in plain words."""
+    if deployment_policy is None:
+        return ["every branch and tag can use it"]
+    if deployment_policy.get("protected_branches") or not deployment_policy.get("custom_branch_policies"):
+        return ["it follows protected branches instead of a list of branches"]
+    problems = [f"a {policy.get('type', 'branch')} rule {policy['name']!r}" for policy in branch_policies
+                if (policy.get("type", "branch"), policy["name"]) != ("branch", default_branch)]
+    if not any((policy.get("type", "branch"), policy["name"]) == ("branch", default_branch) for policy in branch_policies):
+        problems.append(f"no branch rule for {default_branch}")
+    elif len(branch_policies) - len(problems) > 1:
+        problems.append(f"more than one branch rule for {default_branch}")
     return problems
 
 
@@ -214,25 +234,33 @@ def find_installation_by_slug(organisation, slug):
     return next((i for i in map(json.loads, lines) if i["app_slug"] == slug), None)
 
 
-def prepare_environment(repository, role, default_branch, client_id):
-    """Create the role's environment, usable only from the default branch, holding the client ID and no key."""
+def prepare_environment(repository, role, default_branch):
+    """Create the role's environment if it is missing, then check that only the default branch can use it."""
     path = f"repos/{repository}/environments/{role}"
-    gh(["api", "-X", "PUT", path, "--silent", "--input", "-"],
-       stdin=json.dumps({"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}))
-    policies = json.loads(gh(["api", f"{path}/deployment-branch-policies", "--jq", "[.branch_policies[] | {(.name): .id}] | add // {}"]))
-    for branch, policy_id in policies.items():
-        if branch != default_branch:
-            gh(["api", "-X", "DELETE", f"{path}/deployment-branch-policies/{policy_id}", "--silent"])
-            print(f"Environment {role}: removed the branch {branch}.")
-    if default_branch not in policies:
+    if not gh_succeeds(["api", path, "--silent"]):
+        gh(["api", "-X", "PUT", path, "--silent", "--input", "-"],
+           stdin=json.dumps({"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}))
         gh(["api", "-X", "POST", f"{path}/deployment-branch-policies",
             "-f", f"name={default_branch}", "-f", "type=branch", "--silent"])
+        print(f"Environment {role}: created, for the branch {default_branch} only.")
+    deployment_policy = json.loads(gh(["api", path, "--jq", ".deployment_branch_policy"]) or "null")
+    lines = gh(["api", "--paginate", f"{path}/deployment-branch-policies", "--jq", ".branch_policies[]"]).splitlines()
+    problems = find_environment_problems(deployment_policy, [json.loads(line) for line in lines], default_branch)
+    if problems:
+        raise SetupError(f"the environment {role} can be used by more than the branch {default_branch}:\n  - "
+                         + "\n  - ".join(problems)
+                         + "\nReview and remove these rules in the repository's environment settings, then run this script again.")
+    print(f"Environment {role}: only the branch {default_branch} can use it.")
+
+
+def store_client_id(repository, role, client_id):
+    """Store the app's client ID in the role's environment, and delete a private key left there from before."""
     gh(["variable", "set", f"{role.upper()}_CLIENT_ID", "--repo", repository, "--env", role, "--body", client_id])
     old_key = f"{role.upper()}_PRIVATE_KEY"
-    if old_key in gh(["api", f"{path}/secrets", "--jq", ".secrets[].name"]).split():
+    if old_key in gh(["api", f"repos/{repository}/environments/{role}/secrets", "--jq", ".secrets[].name"]).split():
         gh(["secret", "delete", old_key, "--repo", repository, "--env", role])
         print(f"Deleted the secret {old_key}: it is no longer used.")
-    print(f"Environment {role}: only {default_branch} can use it; {role.upper()}_CLIENT_ID is {client_id}.")
+    print(f"Environment {role}: {role.upper()}_CLIENT_ID is {client_id}.")
 
 
 def wait_for_installation(organisation, app):
@@ -306,6 +334,11 @@ def run_manifest_flow(organisation, manifest):
 
 
 # --- Helpers ---
+
+
+def gh_succeeds(arguments):
+    """Return True if the gh command with these arguments succeeds."""
+    return subprocess.run(["gh", *arguments], capture_output=True).returncode == 0
 
 
 def gh(arguments, stdin=None):

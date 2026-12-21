@@ -9,7 +9,7 @@ There are two risk classes:
 - Highest: everything else. The comment lists the reasons.
 
 In shadow mode the judge only records the class: it posts it as a comment on the pull
-request, then sets the required `policy` status to green, and the maintainer still
+request, then sets the required `policy` status from pending to green, and the maintainer still
 approves every change. On any error the status is not green, so the merge stays blocked.
 
 It reads its rules from the default branch and the list of changed files from GitHub.
@@ -49,8 +49,13 @@ def main():
 
 
 def judge_and_set_status(github, number, sha, run_url):
-    """Judge the pull request, then set `policy`: green if judged, error otherwise."""
+    """Set `policy` to pending, judge the pull request, then set `policy`: green if judged, error otherwise.
+
+    Pending comes first so that a rerun on a commit that is already green blocks the merge
+    until the new verdict is in: if the final status cannot be sent, pending stays.
+    """
     try:
+        github.set_policy_status(sha, "pending", "The judge is working", run_url)
         verdict = judge_pull_request(github, number, sha, run_url)
     except Exception as error:  # whatever went wrong, the status must not be green
         print(f"error: {error!r}", file=sys.stderr)
