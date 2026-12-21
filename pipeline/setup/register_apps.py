@@ -20,9 +20,11 @@ For each app, the script:
 Steps that need a person in the browser: for a new app, click "Create GitHub App" and install
 it; for every repository, add it to both installations and add both policies.
 
-Needs gh (logged in as an owner of the organisation) and a browser on this computer.
+Needs gh (logged in as an owner of the organisation) and a browser signed in to GitHub. The
+script serves the registration page on 127.0.0.1. When it runs in a container, pass the
+container's address with --listen, and open the printed page in a browser on the host.
 
-Usage: register_apps.py OWNER/REPO "JUDGE APP NAME" "WRITER APP NAME"
+Usage: register_apps.py [--listen ADDRESS] OWNER/REPO "JUDGE APP NAME" "WRITER APP NAME"
 """
 
 import http.server
@@ -56,6 +58,9 @@ class SetupError(Exception):
 
 def main(argv):
     """Connect the repository named on the command line to both apps; return the exit code."""
+    listen = "127.0.0.1"
+    if len(argv) > 2 and argv[1] == "--listen":
+        listen, argv = argv[2], argv[:1] + argv[3:]
     if len(argv) != 4 or argv[1].count("/") != 1:
         print(__doc__.split("Usage: ")[1].strip(), file=sys.stderr)
         return 2
@@ -74,7 +79,7 @@ def main(argv):
             if installation:
                 check_existing_app(role, installation)
             else:
-                installation = register_and_install_app(organisation, role, name)
+                installation = register_and_install_app(organisation, role, name, listen)
             store_client_id(repository, role, installation["client_id"])
             policies.append(describe_federation_policy(organisation, repository, default_branch, role, installation))
     except SetupError as error:
@@ -85,11 +90,11 @@ def main(argv):
     return 0
 
 
-def register_and_install_app(organisation, role, name):
+def register_and_install_app(organisation, role, name, listen):
     """Register a new app, drop its private key, and wait until it is installed; return the installation."""
     template = read_app_template(role)
     manifest = build_manifest(organisation, name, template, redirect_url=None)
-    app = run_manifest_flow(organisation, manifest)
+    app = run_manifest_flow(organisation, manifest, listen)
     app.pop("pem", None)  # never stored: the workflows sign in with workload federation
     check_app_matches_manifest(app, manifest)
     print(f"Registered: {app['html_url']}")
@@ -282,7 +287,7 @@ def wait_for_installation(organisation, app):
     raise SetupError(f"{app['slug']} was not installed on selected repositories within 30 minutes")
 
 
-def run_manifest_flow(organisation, manifest):
+def run_manifest_flow(organisation, manifest, listen):
     """Let the person create the app on GitHub, and return the app as GitHub's conversion gives it."""
     state = secrets.token_urlsafe(24)
     received = {}
@@ -319,13 +324,16 @@ def run_manifest_flow(organisation, manifest):
         def log_message(self, *args):
             """Keep the terminal quiet."""
 
-    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    server = http.server.HTTPServer((listen, 0), Handler)
     port = server.server_address[1]
-    manifest["redirect_url"] = f"http://127.0.0.1:{port}/done"
+    manifest["redirect_url"] = f"http://{listen}:{port}/done"
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    page = f"http://127.0.0.1:{port}/"
+    page = f"http://{listen}:{port}/"
     print(f"In the browser: check the name and click 'Create GitHub App'. If no page opened, open {page}")
-    webbrowser.open(page)
+    if listen == "127.0.0.1":
+        webbrowser.open(page)
+    print("If GitHub's redirect back cannot load, copy the whole address from the browser's address bar\n"
+          f"and open it on this computer, with 127.0.0.1:{port} in place of the address and port.")
     if not done.wait(timeout=55 * 60):  # GitHub's code is valid for one hour
         server.shutdown()
         raise SetupError("no answer from GitHub within 55 minutes")
