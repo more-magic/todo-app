@@ -15,10 +15,10 @@ For each app, the script:
   name. On any other rule it stops before registering anything, so that a person can review it;
 - stores the app's client ID in its environment. A private key left there from before is deleted;
 - prints the workload federation policy to add on the app's settings page. GitHub has no API
-  for these policies, and an app can have at most 10, so one app pair serves at most 10 repositories.
+  for these policies, and an app can have at most 10, so budget two writer policies per repository during the rehearsal.
 
 Steps that need a person in the browser: for a new app, click "Create GitHub App" and install
-it; for every repository, add it to both installations and add both policies.
+it; for every repository, add it to both installations and add the listed policies.
 
 Needs gh (logged in as an owner of the organisation) and a browser signed in to GitHub. The
 script prints the address of its registration page: open it in that browser. In a container
@@ -48,7 +48,7 @@ from pathlib import Path
 TEMPLATES = Path(__file__).resolve().parent / "templates"
 INSTALL_TIMEOUT_SECONDS = 30 * 60
 
-# What each app's federation policy trusts: one workflow file, on the default branch, for one event.
+# What each app's federation policy trusts: one workflow file, on the default branch, for selected events.
 TRUSTED_WORKFLOWS = {
     "judge": {"workflow": ".github/workflows/judge.yml", "event": "pull_request_target"},
     "writer": {"workflow": ".github/workflows/open-pull-request.yml", "event": "workflow_dispatch"},
@@ -192,6 +192,14 @@ def describe_federation_policy(organisation, repository, default_branch, role, i
     """Return the steps that add the workload federation policy and the repository for one app."""
     trusted = TRUSTED_WORKFLOWS[role]
     slug = installation["app_slug"]
+    launcher = ""
+    if role == "writer":
+        launcher = f"""
+  3. For the supervised rehearsal, add a separate policy for {repository}:
+       Workflow file:   .github/workflows/launcher.yml
+       Branch:          {default_branch}
+       Trigger events:  Selected events, only workflow_dispatch, issues and pull_request
+       Extra claim:     environment = writer"""
     return f"""The {role} app, {slug}:
   1. Add {repository} to the installation: {installation['html_url']}
   2. Add a workload federation policy: https://github.com/organizations/{organisation}/settings/apps/{slug}
@@ -202,7 +210,7 @@ def describe_federation_policy(organisation, repository, default_branch, role, i
        Trigger events:  Selected events, only {trusted['event']}
        Extra claim:     environment = {role}
      If the first run cannot sign in, remove the extra claim: the environment may not be in the token.
-     Its branch rule still applies either way."""
+     Its branch rule still applies either way.{launcher}"""
 
 
 def code_from_redirect(address, state):

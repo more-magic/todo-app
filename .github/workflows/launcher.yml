@@ -1,0 +1,92 @@
+name: supervised launcher
+on:
+  issues:
+    types: [labeled, status_changed]
+  pull_request:
+    branches: [main]
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Labeled rehearsal issue to start or resume
+        type: number
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  start:
+    name: Start a ready issue
+    if: >-
+      github.event_name == 'issues' &&
+      github.actor == github.event.issue.user.login &&
+      contains(github.event.issue.labels.*.name, 'launcher-demo') &&
+      (github.event.label.name == 'launcher-demo' ||
+       github.event.status.name == 'Ready for contract' ||
+       github.event.status.name == 'Ready for coding')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Queue only jobs that passed their event filter. All scenarios share one slot.
+    concurrency: &agent_queue
+      group: agent-runs
+      queue: max
+    environment: &writer_environment
+      name: writer
+      deployment: false
+    steps:
+      - &checkout_main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - &sign_in
+        id: writer
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.WRITER_CLIENT_ID }}
+          permission-organization-projects: write
+          permission-issues: read
+          permission-contents: write
+          permission-pull-requests: write
+      - run: python3 pipeline/launcher/launch.py start --issue "$ISSUE" --expected-column "$COLUMN"
+        env:
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          COLUMN: ${{ github.event.status.name }}
+
+  contract-merged:
+    name: Advance a merged contract
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'agent/demo-') &&
+      endsWith(github.head_ref, '-contract_author')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: *agent_queue
+    environment: *writer_environment
+    steps:
+      - *checkout_main
+      - *sign_in
+      - run: python3 pipeline/launcher/launch.py contract-merged --pr "$PR"
+        env:
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+
+  resume:
+    name: Start or resume an issue manually
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: *agent_queue
+    environment: *writer_environment
+    steps:
+      - *checkout_main
+      - *sign_in
+      - run: python3 pipeline/launcher/launch.py resume --issue "$ISSUE"
+        env:
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
+          ISSUE: ${{ inputs.issue }}
