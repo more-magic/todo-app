@@ -77,6 +77,9 @@ class ContractTests(unittest.TestCase):
 set -eu
 test -z "${GH_TOKEN:-}"
 test -z "${CLAUDE_CODE_OAUTH_TOKEN:-}"
+if [[ $1 == login ]]; then
+    test "$(cat)" = test
+fi
 if [[ $1 == exec && $2 == -w ]]; then
     test -s "$3/.contract-input/role.md"
     test -s "$3/.contract-input/intent.md"
