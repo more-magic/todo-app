@@ -1,12 +1,12 @@
 ---
 number: 4
-title: "Neon Auth for login, with Clerk as the fallback"
+title: "Neon Auth for web login"
 status: accepted
 decided_on: 2026-12-19
 superseded_by: null
 ---
 
-# ADR-0004: Neon Auth for login, with Clerk as the fallback
+# ADR-0004: Neon Auth for web login
 
 Depends on: ADR-0002, ADR-0003
 
@@ -22,7 +22,7 @@ Facts checked in the providers' documentation on 19 December 2026:
 
 ## Decision
 
-Login uses Neon Auth, with Google and GitHub from the start. Login with email and password is switched off. The MCP interface uses Neon Auth too. Clerk is added if Neon's MCP support proves not good enough.
+Use Neon Auth for Google and GitHub sign-in directly from the web app. Disable email and password login. Neon already hosts the database, and its OAuth support offers a way to add MCP without building our own authorization server or login proxy. We will decide how to authorize assistants when we build that interface.
 
 ## Alternatives
 
@@ -33,16 +33,14 @@ Login uses Neon Auth, with Google and GitHub from the start. Login with email an
 
 ## Consequences
 
-- The backend has no login code of its own. It checks the token's signature with Neon's public keys and reads the user's identifier from it.
-- The app's tables keep their own user record with that identifier and do not refer to Neon Auth's tables. Tests then run without Neon, and Clerk could be added without changing the tasks.
-- The page and Neon Auth have different addresses. Some browsers block the session cookie in that case, so this is tested first; if it fails, the backend passes the login requests on to Neon.
-- Read-only access for assistants has to be provided by the backend.
-- Each of Google and GitHub needs a login registration of our own before real use. Neon's shared Google registration is for development only.
+- The backend verifies tokens and maps each external identity to an internal user ID. It enforces task ownership independently of the login provider.
+- Direct browser login depends on session cookies working across sites. Test sign-in and renewal on Android and desktop with the web app and Neon Auth on their intended domains.
+- Google and GitHub each need a login registration for real use. Neon's shared Google registration is for development only.
 
 ## Revisit when
 
-- Neon's MCP support causes problems with Claude or ChatGPT, or stays in beta for long.
-- The login cookie test fails and passing the requests on does not solve it.
+- Browser restrictions prevent reliable sign-in or session renewal.
+- Neon's OAuth support cannot meet the needs of the MCP clients or the permissions we choose.
 
 ## Sources
 
