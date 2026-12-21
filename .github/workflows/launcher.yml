@@ -7,6 +7,10 @@ on:
     types: [closed]
   workflow_dispatch:
     inputs:
+      live_contract:
+        description: Run the contract author in Docker Sandbox using the Claude subscription
+        type: boolean
+        default: false
       issue:
         description: Labeled rehearsal issue to start or resume
         type: number
@@ -80,13 +84,24 @@ jobs:
     name: Start or resume an issue manually
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 25
     concurrency: *agent_queue
     environment: *writer_environment
     steps:
       - *checkout_main
+      - if: inputs.live_contract
+        run: bash pipeline/sandbox/install.sh
       - *sign_in
-      - run: python3 pipeline/launcher/launch.py resume --issue "$ISSUE"
+      - if: inputs.live_contract
+        run: python3 pipeline/launcher/launch.py author-contract --issue "$ISSUE"
+        env:
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
+          ISSUE: ${{ inputs.issue }}
+          DOCKER_USERNAME: ${{ vars.DOCKER_USERNAME }}
+          DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      - if: ${{ !inputs.live_contract }}
+        run: python3 pipeline/launcher/launch.py resume --issue "$ISSUE"
         env:
           GH_TOKEN: ${{ steps.writer.outputs.token }}
           ISSUE: ${{ inputs.issue }}

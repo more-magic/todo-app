@@ -2,8 +2,8 @@
 
 The workflow checks out the pipeline and passes a scenario. The launcher checks
 the live issue and board, prepares the role's workspace and publishes a draft PR.
-This rehearsal runs a local simulator. A live agent will need a code checkout
-inside Docker Sandbox, with the writer credentials kept on the runner.
+Rehearsals use a simulator. Only a manual contract request starts Claude Code
+inside Docker Sandbox. The writer credentials stay on the runner.
 """
 
 import argparse
@@ -19,6 +19,7 @@ import tempfile
 import time
 import tomllib
 
+from contract import open_contract
 from github import GitHub
 
 HERE = Path(__file__).resolve().parent
@@ -63,6 +64,8 @@ def parse_arguments(arguments):
     merged.add_argument("--pr", required=True, type=int)
     resume = scenarios.add_parser("resume", help="Manually start or resume an issue")
     resume.add_argument("--issue", required=True, type=int)
+    author = scenarios.add_parser("author-contract", help="Author a real contract for a rehearsed issue")
+    author.add_argument("--issue", required=True, type=int)
     args = parser.parse_args(arguments)
     number = args.pr if args.scenario == "contract-merged" else args.issue
     if number < 1:
@@ -76,6 +79,17 @@ def run_scenario(github, config, args, actor):
         return advance_merged_contract(github, config, args.pr)
     if actor != config["launcher"]["maintainer"]:
         return "Only the maintainer can start or resume work"
+    if args.scenario == "author-contract":
+        issue = read_eligible_issue(github, args.issue, config["launcher"])
+        if not issue or github.read_card(args.issue)[0] != CONTRACT.active:
+            raise RuntimeError("Expected a labeled maintainer issue in Contract")
+        intent = format_validated_intent(issue)
+        snapshot = github.read_file(CONTRACT.branch_name(args.issue), f"changes/{args.issue}/intent.md")
+        if snapshot is None:
+            raise RuntimeError("Run the contract rehearsal first to freeze the issue")
+        if snapshot != intent:
+            raise RuntimeError("Issue changed since rehearsal. Review the frozen intent.")
+        return open_contract(github, args.issue, intent, config["contract_run"])
     if args.scenario == "start":
         return run_issue_stage(github, config, args.issue, expected_column=args.expected_column)
     return run_issue_stage(github, config, args.issue, allow_resume=True)

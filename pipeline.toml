@@ -29,3 +29,8 @@ model = "simulation"
 
 [roles.planner]
 model = "simulation"
+
+# Explicit manual runs only. The demo continues to use the simulator.
+[contract_run]
+model = "sonnet"
+timeout_seconds = 900
