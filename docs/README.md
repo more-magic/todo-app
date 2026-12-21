@@ -5,7 +5,7 @@ What must be true is protected: changes need the maintainer's approval. How thin
 | Place | What goes there | Who reads it | Changes |
 | --- | --- | --- | --- |
 | `vision.md` | What the application is for and for whom | Everyone | Protected |
-| `decisions/` | Rare records of significant decisions whose reasons would otherwise be lost | Maintainers, agents | Protected |
+| `adr/` | Architecture decision records: rare records of significant decisions whose reasons would otherwise be lost | Maintainers, agents | Protected |
 | `architecture/` | How the system is built, and the rules that keep it that way | Developers, agents | Protected |
 | `guidelines/` | Rules the code must follow, such as security, API design, backups | Developers, agents, reviewers | Protected |
 | `process/` | How this project works, where it differs from the defaults in `pipeline/process/` | Maintainers, agents | Protected |

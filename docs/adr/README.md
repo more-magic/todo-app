@@ -1,0 +1,63 @@
+# Architecture decision records
+
+An architecture decision record (ADR) is a short record of one architectural decision, after the style of Michael Nygard. It keeps the intent of the decision and why it was taken, as things stood on the day it was taken. How the system is built today is described in [`../architecture/`](../architecture). A record explains; it does not command. Documentation refers to a record as ADR-NNNN, for example ADR-0003.
+
+Each line: the record and its title. `superseded by` and `retired` mark records that no longer apply.
+
+- [ADR-0002](./0002-python-fastapi-backend.md) One backend for the web app and MCP
+- [ADR-0003](./0003-neon-hosted-postgres.md) Neon as the hosted Postgres
+- [ADR-0004](./0004-neon-auth-for-login.md) Neon Auth for web login
+
+## When to write a record
+
+Rarely, and never automatically. A record is written only when both are true:
+
+- The decision is architecturally significant: it shapes the system's structure or a quality such as security or reliability, or it is costly to reverse.
+- Its reasons lie outside the repository, so they would be lost without a record.
+
+## What a record looks like
+
+```markdown
+---
+number: 5
+title: "Short name of the decision"
+status: accepted
+decided_on: 2027-01-15
+superseded_by: null
+---
+
+# ADR-0005: Short name of the decision
+
+Depends on: ADR-0002, ADR-0003
+
+## Context
+
+The circumstances: expected requirements, constraints, and facts that can change, with their date.
+
+## Decision
+
+The choice.
+
+## Alternatives
+
+- An option considered, and why it was not chosen.
+
+## Consequences
+
+- What follows from the choice, good and bad.
+
+## Revisit when
+
+- A sign that the decision may need another look.
+
+## Sources
+
+- A link to a fact the record relies on.
+```
+
+- **File name:** `NNNN-short-slug.md`, a four-digit number and a few lowercase words joined by dashes. Use the highest number plus one. Published numbers are never reused. Gaps are allowed.
+- **Front matter,** in this order: `number`, `title` (quoted), `status`, `decided_on`, `superseded_by` (`null` when none).
+- **Status:** `proposed`, `accepted`, `superseded` or `retired`. Everything in a record is true as of `decided_on`.
+- **Depends on:** the records this one builds on, or `none`.
+- **Sections** in the order shown. `Revisit when` is a hint and starts nothing by itself. `Sources` is optional.
+- **The list above** gets a line for each new record.
