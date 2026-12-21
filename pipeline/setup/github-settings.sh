@@ -45,6 +45,7 @@ send PUT "repos/$repo/private-vulnerability-reporting"
 send PUT "repos/$repo/actions/permissions/workflow" \
   '{"default_workflow_permissions":"read","can_approve_pull_request_reviews":false}'
 upsert "repos/$repo/actions/policies" '.policies[]' "$(cat "$templates/actions-policy.json")"
+upsert "repos/$repo/actions/policies" '.policies[]' "$(cat "$templates/actions-policy-claude-review.json")"
 upsert "repos/$repo/rulesets" '.[]' "$(cat "$templates/ruleset-branches.json")"
 upsert "repos/$repo/rulesets" '.[]' "$(cat "$templates/ruleset-tags.json")"
 # Last, because from here on main only changes through pull requests.
