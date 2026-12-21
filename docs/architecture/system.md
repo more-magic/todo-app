@@ -6,6 +6,8 @@ The parts of the to-do app, how they talk and where data lives. The structure in
 
 ## Choices
 
+The reasons for the main choices are in the decision records ADR-0001 to ADR-0005 in [`../adr/`](../adr).
+
 | Subject | Choice |
 | --- | --- |
 | Database | Postgres hosted by Neon |
