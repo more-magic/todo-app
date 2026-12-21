@@ -5,6 +5,24 @@ stand-in for the contract author or planner. It uses no model or Docker image.
 The output is a receipt for the rehearsal. **Close the demo PR without merging.**
 The merge transition is tested with an in-memory project.
 
+## How a run starts
+
+GitHub assigns a runner to one of three jobs in the same workflow. Each job
+checks out the pipeline from main, signs in as the writer and runs
+`python3 pipeline/launcher/launch.py` with a fixed scenario.
+
+| Job | Example arguments | What the launcher checks |
+| --- | --- | --- |
+| Start a ready issue | `start --issue 7` | Maintainer, label and current ready column. A status change also supplies `--expected-column` to catch stale events. |
+| Advance a merged contract | `contract-merged --pr 10` | Live PR, writer, branch, board state and merged intent before planning. |
+| Start or resume manually | `resume --issue 7` | Same issue checks, with permission to continue an active stage from its saved files. |
+
+The workflow selects the scenario. Python selects the role. The launcher
+uses the writer token for GitHub operations and keeps it out of the simulator.
+The simulator receives the frozen intent and role file in a temporary directory.
+It has no working copy of the app. A real coding run will need one inside
+Docker Sandbox.
+
 ## Run one rehearsal
 
 1. After the workflow is on main, configure the separate writer federation policy
