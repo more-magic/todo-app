@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-SANDBOX = ROOT / "pipeline/sandbox/author.sh"
+CONTRACT_AUTHOR_SCRIPT = ROOT / "pipeline/sandbox/contract_author.sh"
 CREDENTIALS = ("DOCKER_USERNAME", "DOCKER_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
 
 
@@ -44,7 +44,7 @@ def run_contract_author(workspace, intent, settings):
     (inputs / "intent.md").write_text(intent)
     (inputs / "role.md").write_bytes((ROOT / "pipeline/roles/contract_author.md").read_bytes())
     # Never stream model output or the transcript to the public Actions log.
-    result = subprocess.run(["bash", str(SANDBOX), str(workspace), settings["model"]],
+    result = subprocess.run(["bash", str(CONTRACT_AUTHOR_SCRIPT), str(workspace), settings["model"]],
                             env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             timeout=settings["timeout_seconds"], check=True)
     return parse_contract(result.stdout)
