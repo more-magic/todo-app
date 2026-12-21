@@ -4,11 +4,15 @@ An architecture decision record (ADR) is a short record of one architectural dec
 
 Each line: the record and its title. `superseded by` and `retired` mark records that no longer apply.
 
+<!-- Start of the list written by pipeline/adr/adr.py index. Do not edit it by hand. -->
+
 - [ADR-0001](./0001-postgres-as-database.md) Postgres as the database
 - [ADR-0002](./0002-python-fastapi-backend.md) Python and FastAPI for the backend
 - [ADR-0003](./0003-neon-hosted-postgres.md) Neon as the hosted Postgres
 - [ADR-0004](./0004-neon-auth-for-login.md) Neon Auth for login, with Clerk as the fallback
 - [ADR-0005](./0005-svelte-for-web-page.md) Svelte for the web page
+
+<!-- End of the list. -->
 
 ## When to write a record
 
@@ -62,6 +66,6 @@ The choice.
 - **File name:** `NNNN-short-slug.md`, a four-digit number and a few lowercase words joined by dashes. Numbers are sequential and never reused.
 - **Front matter,** in this order: `number`, `title` (quoted), `status`, `decided_on`, `superseded_by` (`null` when none).
 - **Status:** `proposed`, `accepted`, `superseded` or `retired`. Everything in a record is true as of `decided_on`.
-- **Depends on:** the records this one builds on, or `none`.
+- **Depends on:** the older records this one builds on, or `none`. A `superseded` record names its successor in `superseded_by`.
 - **Sections** in the order shown. `Revisit when` is a hint and starts nothing by itself. `Sources` is optional.
-- **The list above** gets a line for each new record.
+- **The list above** is written by `pipeline/adr/adr.py index`, and `pipeline/adr/adr.py check` checks the records and the list. How a record is created: [Decision log](../process/decision-log.md).

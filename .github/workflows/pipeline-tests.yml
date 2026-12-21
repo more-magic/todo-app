@@ -6,6 +6,7 @@ on:
       - pipeline/**
       - pipeline.toml
       - .github/**
+      - docs/adr/**
 
 permissions:
   contents: read
@@ -20,3 +21,6 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest discover pipeline/judge
       - run: python3 -m unittest discover pipeline/setup
+      - run: python3 -m unittest discover pipeline/adr
+      - run: git fetch --no-tags --depth=1 origin main
+      - run: python3 pipeline/adr/adr.py check --base FETCH_HEAD
