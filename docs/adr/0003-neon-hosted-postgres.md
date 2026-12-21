@@ -8,7 +8,7 @@ superseded_by: null
 
 # ADR-0003: Neon as the hosted Postgres
 
-Depends on: ADR-0001
+Depends on: none
 
 ## Context
 
@@ -18,11 +18,11 @@ Facts checked in the providers' documentation on 19 December 2026:
 - Neon also offers login (see ADR-0004), which works only with Neon's own database.
 - A Neon branch is a separate copy of the database, with its own login data, for development and trials.
 - Supabase's free plan has 2 projects with 500 MB each, paused after a week without use. Nhost's free plan has 1 project, also paused after a week.
-- Deployment and backups were deferred, so a database on the maintainer's own server would have no hosting or backups yet.
+- The project had no self-hosted database or backup setup at the time.
 
 ## Decision
 
-The app's database is Postgres hosted by Neon.
+We chose Neon because its free plan covers the expected use of this example app and includes hosted PostgreSQL. That choice also settles the database engine. We can run the same engine locally for development and automated tests.
 
 ## Alternatives
 
