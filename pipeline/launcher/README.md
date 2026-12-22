@@ -55,9 +55,14 @@ the next card. Give an issue number to start that approved issue out of order, e
 is blocked. Only the configured maintainer can resume an issue that is already in **Contract**.
 
 The launcher writes the approved title and body to `changes/<issue>/intent.md`,
-without spaces at the ends of lines, on `agent/intent-<issue>` before claiming the card. A retry in **Contract** requires
-the same frozen text. A different saved snapshot requires maintainer review.
+without spaces at the ends of lines, on `agent/intent-<issue>` before claiming the card.
+A retry in **Contract** requires the same frozen text. A different saved snapshot requires maintainer review.
 An existing rehearsal card needs a fresh move into **Ready for contract**.
+
+Just before an agent starts, the launcher comments on the issue with a link to the run.
+Each run that starts an agent adds its own comment, and the launcher never changes it later.
+If the comment cannot be posted, the run log has a warning and the work continues.
+
 Merging a contract starts a new launcher run on main, because the writer environment
 allows only main. That run verifies the merge and advances the card to **Ready for coding**.
 The planner is disabled.

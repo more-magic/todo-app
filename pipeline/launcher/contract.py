@@ -106,6 +106,16 @@ def publish_contract_branch(github, branch, number, base, files):
     github.repo("git/refs", dict(ref=f"refs/heads/{branch}", sha=commit["sha"]))
 
 
+def comment_with_link_to_run(github, number):
+    """Say on the issue that an agent run has started. A failure is only a warning, so the run goes on."""
+    try:
+        run = "{GITHUB_SERVER_URL}/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}".format_map(os.environ)
+        text = f"The launcher started the contract author for this issue. [Follow the run]({run})."
+        github.repo(f"issues/{number}/comments", dict(body=text))
+    except Exception as error:
+        print(f"::warning::Could not comment on #{number}: {type(error).__name__} {error}")
+
+
 def create_draft_contract_pull_request(github, number, intent, settings):
     """Open a pull request from a saved contract branch, or run the author and publish a new one."""
     branch = f"agent/contract-{number}"
@@ -128,6 +138,7 @@ def create_draft_contract_pull_request(github, number, intent, settings):
         with tempfile.TemporaryDirectory() as folder:
             workspace = Path(folder) / "workspace"
             workspace.mkdir()
+            comment_with_link_to_run(github, number)
             criteria, tests = run_contract_author(workspace, intent, settings)
             files = {intent_path: intent, criteria_path: criteria, tests_path: tests}
             scan_contract_files_for_secrets(files, Path(folder) / "publication")
