@@ -102,16 +102,13 @@ class ContractTests(unittest.TestCase):
                 self.assertEqual(failure.exception.returncode, 23)
 
     def test_simulated_sandbox_process(self):
-        """Run the actual driver against a fake sbx command and a disposable checkout."""
+        """Require sandbox-scoped credential setup before exec without stopping the VM."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             home = root / "home"
             home.mkdir()
             workspace = root / "workspace"
             workspace.mkdir()
-            driver = root / "contract_author.sh"
-            driver.write_bytes(contract.CONTRACT_AUTHOR_SCRIPT.read_bytes())
-            (root / "ensure-kvm-access.sh").write_text('test -f "$HOME/stopped" && touch "$HOME/checked"')
             sbx = root / "sbx"
             sbx.write_text("""#!/bin/bash
 set -eu
@@ -120,13 +117,15 @@ test -z "${CLAUDE_CODE_OAUTH_TOKEN:-}"
 if [[ $1 == login ]]; then
     test "$(cat)" = test
 fi
-if [[ $1 == stop ]]; then touch "$HOME/stopped"; fi
-if [[ $1 == exec && $2 != -w && $3 == true ]]; then
-    test -f "$HOME/checked"
-    touch "$HOME/restarted"
+if [[ $1 == stop || $1 == restart ]]; then exit 23; fi
+if [[ $1 == secret && $2 == set ]]; then
+    test "$3" = claude-subscription
+    test "$4" = --sandbox
+    test "$5" = contract-author
+    touch "$HOME/bound"
 fi
+if [[ $1 == exec ]]; then test -f "$HOME/bound"; fi
 if [[ $1 == exec && $2 == -w ]]; then
-    test -f "$HOME/restarted"
     test -s "$3/.contract-input/role.md"
     test -s "$3/.contract-input/intent.md"
     test -f "$3/docs/vision.md"
@@ -137,7 +136,7 @@ fi
             sbx.chmod(0o700)
             (home / "response").write_text(RESULT)
             env = dict(ENV, PATH=f"{root}:{os.environ['PATH']}", GH_TOKEN="never-forward", HOME=str(home))
-            with patch.dict(os.environ, env), patch.object(contract, "CONTRACT_AUTHOR_SCRIPT", driver):
+            with patch.dict(os.environ, env):
                 result = contract.run_contract_author(workspace, self.intent, self.author)
             self.assertEqual(result, ("A criterion", TESTS))
 
