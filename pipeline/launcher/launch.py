@@ -15,7 +15,7 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-from contract import create_draft_contract_pull_request, remove_trailing_whitespace
+from contract import open_contract_pull_request, remove_trailing_whitespace
 from github import GitHub, IssueRefused
 
 HERE = Path(__file__).resolve().parent
@@ -211,7 +211,7 @@ def run_live_role(github, config, number, role, actor):
             raise RuntimeError("Issue changed since approval. Review the frozen intent.")
     else:
         raise RuntimeError("Expected Ready for contract or Contract")
-    return create_draft_contract_pull_request(github, number, intent, settings)
+    return open_contract_pull_request(github, number, intent, settings)
 
 
 def find_contract_issue_number(pull, writer):

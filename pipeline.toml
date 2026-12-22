@@ -24,6 +24,8 @@ writer = "more-magic-writer[bot]"
 live = true
 model = "sonnet"
 timeout_seconds = 900
+# The application. Each of its components has its own contract folder, such as app/backend/contract.
+app_folder = "app"
 
 [roles.planner]
 live = false

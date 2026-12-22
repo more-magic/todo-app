@@ -15,8 +15,9 @@ import launch
 from test_launch import BODY, Project
 
 TESTS = "import unittest\nclass Check(unittest.TestCase):\n    def test_document(self): self.fail()"
+FOLDER = "app/backend/contract"
 RESULT = json.dumps(
-    dict(subtype="success", is_error=False, result=json.dumps(dict(criteria="A criterion", tests=TESTS)))
+    dict(subtype="success", is_error=False, result=json.dumps(dict(folder=FOLDER, criteria="A criterion", tests=TESTS)))
 )
 ENV = dict(
     DOCKER_TOKEN="test",
@@ -32,7 +33,7 @@ class ContractTests(unittest.TestCase):
     def setUp(self):
         """Create an issue with a frozen board approval."""
         self.settings = dict(maintainer="owner", label="demo")
-        self.author = dict(live=True, model="sonnet", timeout_seconds=30)
+        self.author = dict(live=True, model="sonnet", timeout_seconds=30, app_folder="app")
         self.config = dict(launcher=self.settings, roles=dict(contract_author=self.author, planner=dict(live=False)))
         self.project = Project(self.settings)
         self.project.column = "Contract"
@@ -73,7 +74,7 @@ class ContractTests(unittest.TestCase):
 
     def test_use_selected_role_settings(self):
         """Pass the selected model and timeout to the live handler."""
-        with patch("launch.create_draft_contract_pull_request") as publish:
+        with patch("launch.open_contract_pull_request") as publish:
             self.request_live_contract()
             publish.assert_called_once_with(self.project, 7, self.intent, self.author)
 
@@ -82,7 +83,7 @@ class ContractTests(unittest.TestCase):
         self.project.column = "Ready for contract"
         self.project.files.clear()
         self.project.read_approved_issue = Mock(return_value=self.project.issue)
-        with patch("launch.create_draft_contract_pull_request") as publish:
+        with patch("launch.open_contract_pull_request") as publish:
             publish.side_effect = [RuntimeError("interrupted"), "ok"]
             with self.assertRaisesRegex(RuntimeError, "interrupted"):
                 self.request_live_contract()
@@ -97,7 +98,7 @@ class ContractTests(unittest.TestCase):
         self.project.files.clear()
         self.project.issue["body"] = BODY + "<!-- hidden -->"
         self.project.read_approved_issue = Mock(return_value=self.project.issue)
-        with patch("launch.create_draft_contract_pull_request") as publish:
+        with patch("launch.open_contract_pull_request") as publish:
             with self.assertRaisesRegex(ValueError, "HTML comment"):
                 self.request_live_contract()
             publish.assert_not_called()
@@ -106,7 +107,7 @@ class ContractTests(unittest.TestCase):
 
     def test_only_matching_intent_reaches_author(self):
         """Reject unauthorized requests, stale cards and changed or missing snapshots."""
-        with patch("launch.create_draft_contract_pull_request") as publish:
+        with patch("launch.open_contract_pull_request") as publish:
             self.request_live_contract("other")
             self.project.column = "Coding"
             with self.assertRaisesRegex(RuntimeError, "Contract"):
@@ -129,32 +130,94 @@ class ContractTests(unittest.TestCase):
         """End both files with one line break and no spaces, whatever Claude returned."""
         self.assertEqual(contract.remove_trailing_whitespace("- a  \n\t\n  - b\r\n\n"), "- a\n\n  - b\n")
         for ending in ("", "\n", "  \n\n"):
-            answer = json.dumps(dict(criteria="A criterion" + ending, tests=TESTS.rstrip() + ending))
+            answer = json.dumps(dict(folder=FOLDER, criteria="A criterion" + ending, tests=TESTS.rstrip() + ending))
             raw = json.dumps(dict(subtype="success", is_error=False, result=answer))
-            files = contract.parse_and_validate_contract_response(raw)
-            self.assertEqual(files, ("A criterion\n", TESTS.rstrip() + "\n"))
+            files = contract.parse_and_validate_contract_response(raw, "app")
+            self.assertEqual(files, (FOLDER, "A criterion\n", TESTS.rstrip() + "\n"))
 
     def test_reject_tests_that_cleaning_would_change(self):
         """Refuse a multi-line string with spaces at a line end instead of changing what the test checks."""
         tests = TESTS + '\nTASKS = """task  \nnext"""\n'
-        raw = json.dumps(dict(subtype="success", is_error=False, result=json.dumps(dict(criteria="A", tests=tests))))
+        raw = json.dumps(
+            dict(subtype="success", is_error=False, result=json.dumps(dict(folder=FOLDER, criteria="A", tests=tests)))
+        )
         with self.assertRaisesRegex(RuntimeError, "spaces at the end of a line"):
-            contract.parse_and_validate_contract_response(raw)
+            contract.parse_and_validate_contract_response(raw, "app")
+
+    def test_reject_folders_outside_the_application(self):
+        """Accept a contract folder of the application or one of its components, and nothing else."""
+        for folder, accepted in (
+            ("app/contract", True),
+            ("app/web/contract", True),
+            ("contract", False),
+            ("pipeline/contract", False),
+            ("app/../contract", False),
+            ("app/backend/src/contract", False),
+            ("app/backend/contract/", False),
+            ("/app/contract", False),
+            (".github/workflows", False),
+        ):
+            answer = json.dumps(dict(folder=folder, criteria="a", tests=TESTS))
+            raw = json.dumps(dict(subtype="success", is_error=False, result=answer))
+            if accepted:
+                self.assertEqual(contract.parse_and_validate_contract_response(raw, "app")[0], folder)
+            else:
+                with self.assertRaises(RuntimeError):
+                    contract.parse_and_validate_contract_response(raw, "app")
+
+    def test_no_contract_reason_is_one_safe_line(self):
+        """Keep the reason from starting a workflow command, notifying people or filling the issue."""
+        answer = json.dumps(dict(no_contract="Only tools.\n::error::x @someone " + "y" * 600))
+        raw = json.dumps(dict(subtype="success", is_error=False, result=answer))
+        with self.assertRaises(contract.NoContractNeeded) as error:
+            contract.parse_and_validate_contract_response(raw, "app")
+        self.assertTrue(str(error.exception).startswith("Only tools. ::error::x someone yyy"))
+        self.assertEqual(len(str(error.exception)), 500)
+
+    def test_card_goes_on_without_a_contract(self):
+        """Publish nothing, give the reason on the issue and move the card."""
+        answer = contract.NoContractNeeded("It only changes the pipeline.")
+        for moved_away in (False, True):
+            github = Mock()
+            github.find_pull.return_value = None
+            github.read_file.return_value = None
+            github.read_stage.return_value = "Backlog" if moved_away else "Contract"
+            with (
+                patch.dict(os.environ, ENV),
+                patch("contract.run_contract_author", side_effect=answer),
+                patch("contract.scan_contract_files_for_secrets") as scan,
+                patch("contract.publish_contract_branch") as publish,
+            ):
+                if moved_away:
+                    with self.assertRaisesRegex(RuntimeError, "Card moved"):
+                        contract.open_contract_pull_request(github, 7, self.intent, {})
+                    github.move_card.assert_not_called()
+                    continue
+                result = contract.open_contract_pull_request(github, 7, self.intent, {})
+            self.assertEqual(result, "No contract needed: It only changes the pipeline.")
+            github.move_card.assert_called_once_with(7, "Contract", "Ready for coding")
+            self.assertIn("It only changes the pipeline.", github.repo.call_args.args[1]["body"])
+            self.assertEqual({call.args[0] for call in github.repo.call_args_list}, {"issues/7/comments"})
+            scan.assert_called_once()
+            publish.assert_not_called()
 
     def test_reject_invalid_contracts(self):
         """Refuse model errors, extra output paths, syntax errors and absent tests."""
         for data in (
-            dict(criteria="a", tests="pass"),
-            dict(criteria="a", tests="def test_x("),
-            dict(criteria="a", tests=TESTS, extra="x"),
-            dict(criteria="", tests=TESTS),
+            dict(folder=FOLDER, criteria="a", tests="pass"),
+            dict(folder=FOLDER, criteria="a", tests="def test_x("),
+            dict(folder=FOLDER, criteria="a", tests=TESTS, extra="x"),
+            dict(folder=FOLDER, criteria="", tests=TESTS),
+            dict(criteria="a", tests=TESTS),
+            dict(no_contract=" "),
+            dict(no_contract="Not needed", folder=FOLDER, criteria="a", tests=TESTS),
         ):
             raw = json.dumps(dict(subtype="success", is_error=False, result=json.dumps(data)))
             with self.assertRaises(RuntimeError):
-                contract.parse_and_validate_contract_response(raw)
+                contract.parse_and_validate_contract_response(raw, "app")
         for raw in ("", "{}", RESULT.replace("false", "true")):
             with self.assertRaises(RuntimeError):
-                contract.parse_and_validate_contract_response(raw)
+                contract.parse_and_validate_contract_response(raw, "app")
 
     def test_driver_timeout(self):
         """Stop a stalled sandbox driver at the configured deadline."""
@@ -164,7 +227,9 @@ class ContractTests(unittest.TestCase):
             with patch.object(contract, "CONTRACT_AUTHOR_SCRIPT", driver):
                 with self.assertRaises(subprocess.TimeoutExpired):
                     contract.run_contract_author(
-                        Path(folder) / "workspace", self.intent, dict(model="test", timeout_seconds=0.1)
+                        Path(folder) / "workspace",
+                        self.intent,
+                        dict(model="test", timeout_seconds=0.1, app_folder="app"),
                     )
 
     def test_driver_failure_with_inherited_stdout(self):
@@ -175,7 +240,9 @@ class ContractTests(unittest.TestCase):
             driver.write_text("sleep 5 &\nexit 23\n")
             with patch.object(contract, "CONTRACT_AUTHOR_SCRIPT", driver):
                 with self.assertRaises(subprocess.CalledProcessError) as failure:
-                    contract.run_contract_author(workspace, self.intent, dict(model="test", timeout_seconds=2))
+                    contract.run_contract_author(
+                        workspace, self.intent, dict(model="test", timeout_seconds=2, app_folder="app")
+                    )
                 self.assertEqual(failure.exception.returncode, 23)
 
     def test_simulated_sandbox_process(self):
@@ -215,13 +282,13 @@ fi
             env = dict(ENV, PATH=f"{root}:{os.environ['PATH']}", GH_TOKEN="never-forward", HOME=str(home))
             with patch.dict(os.environ, env):
                 result = contract.run_contract_author(workspace, self.intent, self.author)
-            self.assertEqual(result, ("A criterion\n", TESTS + "\n"))
+            self.assertEqual(result, (FOLDER, "A criterion\n", TESTS + "\n"))
 
     def test_scan_failure_blocks_publication(self):
         """Do not publish if the scanner fails."""
         with (
             patch.dict(os.environ, ENV),
-            patch("contract.run_contract_author", return_value=("A", TESTS)),
+            patch("contract.run_contract_author", return_value=(FOLDER, "A", TESTS)),
             patch("contract.scan_contract_files_for_secrets", side_effect=RuntimeError("scan failed")),
             patch("contract.publish_contract_branch") as publish,
         ):
@@ -246,18 +313,18 @@ fi
         ]
         with (
             patch.dict(os.environ, ENV),
-            patch("contract.run_contract_author", return_value=("A", TESTS)) as run,
+            patch("contract.run_contract_author", return_value=(FOLDER, "A", TESTS)) as run,
             patch("contract.scan_contract_files_for_secrets") as scan,
         ):
             with self.assertRaises(TimeoutError):
-                contract.create_draft_contract_pull_request(github, 7, self.intent, {})
+                contract.open_contract_pull_request(github, 7, self.intent, {})
             files = github.repo.call_args_list[2].args[1]["tree"]
             self.assertEqual(
                 {entry["path"] for entry in files},
-                {"changes/7/intent.md", "contract/7/criteria.md", "contract/7/test_acceptance.py"},
+                {"changes/7/intent.md", f"{FOLDER}/7/criteria.md", f"{FOLDER}/7/test_acceptance.py"},
             )
-            github.read_file.side_effect = [self.intent, "A", TESTS]
-            contract.create_draft_contract_pull_request(github, 7, self.intent, {})
+            github.read_file.side_effect = [self.intent]
+            contract.open_contract_pull_request(github, 7, self.intent, {})
             self.assertNotIn("draft", github.repo.call_args.args[1])
             scan.assert_called_once()
             run.assert_called_once()
@@ -277,7 +344,7 @@ fi
             self.assertRaisesRegex(InterruptedError, "agent failed"),
         ):
             github.attach_mock(run, "run_contract_author")
-            contract.create_draft_contract_pull_request(github, 7, self.intent, {})
+            contract.open_contract_pull_request(github, 7, self.intent, {})
         return output.getvalue()
 
     def test_comment_with_link_to_run(self):
@@ -300,5 +367,5 @@ fi
     def test_no_comment_without_an_agent(self):
         """Stay silent when the contract pull request already exists."""
         github = Mock()
-        contract.create_draft_contract_pull_request(github, 7, self.intent, {})
+        contract.open_contract_pull_request(github, 7, self.intent, {})
         github.repo.assert_not_called()

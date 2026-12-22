@@ -3,6 +3,7 @@
 import ast
 import json
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -12,8 +13,12 @@ CONTRACT_AUTHOR_SCRIPT = ROOT / "pipeline/sandbox/contract_author.sh"
 CREDENTIALS = ("DOCKER_USERNAME", "DOCKER_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
 
 
-def parse_and_validate_contract_response(raw):
-    """Validate Claude's response without executing it; return both files cleaned."""
+class NoContractNeeded(Exception):
+    """The contract author found that the change does not alter what the application does."""
+
+
+def parse_and_validate_contract_response(raw, app_folder):
+    """Validate Claude's response without executing it; return the contract folder and both files cleaned."""
     try:
         if len(raw) > 256_000:
             raise ValueError
@@ -21,9 +26,14 @@ def parse_and_validate_contract_response(raw):
         if response["is_error"] or response["subtype"] != "success":
             raise ValueError
         files = json.loads(response["result"])
-        if set(files) != {"criteria", "tests"}:
+        if set(files) not in ({"folder", "criteria", "tests"}, {"no_contract"}):
             raise ValueError
         if not all(isinstance(value, str) and value.strip() for value in files.values()):
+            raise ValueError
+        if "no_contract" in files:
+            # One line without @, so that the reason cannot start a workflow command or notify anyone.
+            raise NoContractNeeded(" ".join(files["no_contract"].replace("@", "").split())[:500])
+        if not re.fullmatch(re.escape(app_folder) + r"/([a-z0-9][a-z0-9_-]*/)?contract", files["folder"]):
             raise ValueError
         tree = ast.parse(files["tests"])
         if not any(isinstance(node, ast.FunctionDef) and node.name.startswith("test_") for node in ast.walk(tree)):
@@ -33,7 +43,7 @@ def parse_and_validate_contract_response(raw):
     tests = remove_trailing_whitespace(files["tests"])
     if ast.dump(ast.parse(tests)) != ast.dump(tree):
         raise RuntimeError("Generated tests contain a string with spaces at the end of a line")
-    return remove_trailing_whitespace(files["criteria"]), tests
+    return files["folder"], remove_trailing_whitespace(files["criteria"]), tests
 
 
 def remove_trailing_whitespace(text):
@@ -62,7 +72,7 @@ def run_contract_author(workspace, intent, settings):
             check=True,
         )
         output.seek(0)
-        return parse_and_validate_contract_response(output.read(256_001))
+        return parse_and_validate_contract_response(output.read(256_001), settings["app_folder"])
 
 
 def scan_contract_files_for_secrets(files, directory):
@@ -106,27 +116,36 @@ def publish_contract_branch(github, branch, number, base, files):
     github.repo("git/refs", dict(ref=f"refs/heads/{branch}", sha=commit["sha"]))
 
 
-def comment_with_link_to_run(github, number):
-    """Say on the issue that an agent run has started. A failure is only a warning, so the run goes on."""
+def comment_on_issue(github, number, text):
+    """Comment with a link to this run. A failure is only a warning, so the run goes on."""
     try:
         run = "{GITHUB_SERVER_URL}/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}".format_map(os.environ)
-        text = f"The launcher started the contract author for this issue. [Follow the run]({run})."
+        text = f"{text} [See the run]({run})."
         github.repo(f"issues/{number}/comments", dict(body=text))
     except Exception as error:
         print(f"::warning::Could not comment on #{number}: {type(error).__name__} {error}")
 
 
-def create_draft_contract_pull_request(github, number, intent, settings):
+def skip_contract(github, number, reason, directory):
+    """Send the card on without a contract, and give the contract author's reason on the issue."""
+    scan_contract_files_for_secrets({"reason.md": reason}, directory)
+    if github.read_stage(number) != "Contract":
+        raise RuntimeError("Card moved while the contract author was running")
+    github.move_card(number, "Contract", "Ready for coding")
+    comment_on_issue(github, number, f"This issue goes on without a contract. {reason}")
+    return f"No contract needed: {reason}"
+
+
+def open_contract_pull_request(github, number, intent, settings):
     """Open a pull request from a saved contract branch, or run the author and publish a new one."""
     branch = f"agent/contract-{number}"
     if github.find_pull(branch):
         return "Contract pull request already exists"
     intent_path = f"changes/{number}/intent.md"
-    criteria_path = f"contract/{number}/criteria.md"
-    tests_path = f"contract/{number}/test_acceptance.py"
     saved = github.read_file(branch, intent_path)
     if saved is not None:
-        if saved != intent or not all(github.read_file(branch, path) for path in (criteria_path, tests_path)):
+        # The branch was published in one commit, so it also holds the criteria and tests.
+        if saved != intent:
             raise RuntimeError("Existing contract branch needs maintainer review")
     else:
         missing = [key for key in CREDENTIALS if not os.environ.get(key)]
@@ -135,13 +154,20 @@ def create_draft_contract_pull_request(github, number, intent, settings):
         base = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, env={"PATH": os.environ["PATH"]}
         ).strip()
-        with tempfile.TemporaryDirectory() as folder:
-            workspace = Path(folder) / "workspace"
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = Path(temporary) / "workspace"
             workspace.mkdir()
-            comment_with_link_to_run(github, number)
-            criteria, tests = run_contract_author(workspace, intent, settings)
-            files = {intent_path: intent, criteria_path: criteria, tests_path: tests}
-            scan_contract_files_for_secrets(files, Path(folder) / "publication")
+            comment_on_issue(github, number, "The launcher started the contract author for this issue.")
+            try:
+                folder, criteria, tests = run_contract_author(workspace, intent, settings)
+            except NoContractNeeded as answer:
+                return skip_contract(github, number, str(answer), Path(temporary) / "publication")
+            files = {
+                intent_path: intent,
+                f"{folder}/{number}/criteria.md": criteria,
+                f"{folder}/{number}/test_acceptance.py": tests,
+            }
+            scan_contract_files_for_secrets(files, Path(temporary) / "publication")
             if github.read_stage(number) != "Contract":
                 raise RuntimeError("Card moved while the contract author was running")
             publish_contract_branch(github, branch, number, base, files)
