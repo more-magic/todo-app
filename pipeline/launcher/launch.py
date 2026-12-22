@@ -1,9 +1,9 @@
 """Launch one supervised agent role on a GitHub Actions runner.
 
-The workflow checks out the pipeline and passes a scenario. The launcher checks
-the live issue and board, prepares the role's workspace and publishes a draft PR.
-Only a manual contract request starts Claude Code
-inside Docker Sandbox. The writer credentials stay on the runner.
+The workflow checks out the pipeline and passes a scenario. The launcher picks
+the next card from the board, checks the live issue, prepares the role's workspace
+and publishes a draft PR. Claude Code runs inside Docker Sandbox, and the writer
+credentials stay on the runner.
 """
 
 import argparse
@@ -16,7 +16,7 @@ import tomllib
 import unicodedata
 
 from contract import create_draft_contract_pull_request
-from github import GitHub
+from github import GitHub, IssueRefused
 
 HERE = Path(__file__).resolve().parent
 HEADINGS = ("Goal", "Out of scope", 'What "done" means', "Confirmed examples")
@@ -39,13 +39,17 @@ class Stage:
 
 
 CONTRACT = Stage("Ready for contract", "Contract", "contract_author")
+# Stages with a working role, in the order in which waiting cards are taken.
+STAGES = (CONTRACT,)
+DONE = "Done"
 
 
 def main():
     """Connect the selected scenario to the runner's trusted settings and writer identity."""
     args = parse_arguments(sys.argv[1:])
     config = tomllib.loads((HERE.parents[1] / "pipeline.toml").read_text())
-    github = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"], config["launcher"]["project"])
+    github = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"],
+                    config["launcher"]["project"], config["launcher"]["stage_field"])
     print(run_scenario(github, config, args, os.environ["GITHUB_ACTOR"]))
 
 
@@ -55,23 +59,81 @@ def parse_arguments(arguments):
     scenarios = parser.add_subparsers(dest="scenario", required=True)
     merged = scenarios.add_parser("contract-merged", help="Advance a merged contract to planning")
     merged.add_argument("--pr", required=True, type=int)
+    closed = scenarios.add_parser("issue-closed", help="Move a closed issue to Done")
+    closed.add_argument("--issue", required=True, type=int)
+    choose = scenarios.add_parser("select", help="Choose the next card and write it to the step output")
+    choose.add_argument("--moved", type=int, help="Issue whose move started this run")
     live = scenarios.add_parser("run", help="Run a configured live role on a board-approved issue")
     live.add_argument("--role", required=True)
     live.add_argument("--issue", required=True, type=int)
     args = parser.parse_args(arguments)
-    number = args.pr if args.scenario == "contract-merged" else args.issue
-    if number < 1:
+    numbers = [vars(args).get(name) for name in ("pr", "issue", "moved")]
+    if any(number is not None and number < 1 for number in numbers):
         parser.error("Expected a positive issue or pull request number")
     return args
 
 
 def run_scenario(github, config, args, actor):
-    """Handle a verified merge or a maintainer request to start or resume work."""
+    """Handle one step of the workflow and describe its result."""
     if args.scenario == "contract-merged":
         return advance_merged_contract(github, config, args.pr)
-    if actor != config["launcher"]["maintainer"]:
-        return "Only the maintainer can start or resume work"
-    return run_live_role(github, config, args.issue, args.role)
+    if args.scenario == "issue-closed":
+        return move_closed_issue_to_done(github, args.issue)
+    if args.scenario == "select":
+        return select_and_report_next_card(github, config, args.moved)
+    return run_live_role(github, config, args.issue, args.role, actor)
+
+
+def select_and_report_next_card(github, config, moved):
+    """Choose the next card and pass its issue and role to the following workflow steps."""
+    selected = select_next_card(github, config, moved)
+    if not selected:
+        return "No card is ready"
+    number, role = selected
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        output.write(f"issue={number}\nrole={role}\n")
+    return f"Selected #{number} for {role}"
+
+
+def select_next_card(github, config, moved=None):
+    """Return the topmost card that is approved and not blocked, together with its role."""
+    cards = github.read_queue()
+    for stage in STAGES:
+        if config["roles"][stage.role].get("live") is not True:
+            continue
+        waiting = [card for card in cards if card["stage"] == stage.ready]
+        selected = None
+        for card in waiting:
+            number = card["number"]
+            if card["blockers"]:
+                print(f"::notice::#{number} waits for " + "; ".join(card["blockers"]))
+                continue
+            # Once a card is selected, only the moved card still needs an answer for the person who moved it.
+            if selected and number != moved:
+                continue
+            try:
+                read_and_validate_approved_intent(github, number, stage)
+            except (IssueRefused, ValueError) as refusal:
+                if number == moved:
+                    raise
+                print(f"::warning::#{number} was not started: {refusal}")
+                continue
+            selected = selected or (number, stage.role)
+        if selected:
+            return selected
+    return None
+
+
+def move_closed_issue_to_done(github, number):
+    """Show a closed issue as done, whatever its stage was."""
+    if github.repo(f"issues/{number}")["state"] != "closed":
+        return "Issue was reopened"
+    stage = github.read_stage(number)
+    if stage is None:
+        return "Issue has no stage"
+    if stage != DONE:
+        github.move_card(number, stage, DONE)
+    return DONE
 
 
 def validate_live_role(config, role):
@@ -92,23 +154,33 @@ def validate_live_role(config, role):
     return settings
 
 
-def run_live_role(github, config, number, role):
+def locate_frozen_intent(number):
+    """Return the branch and path that hold the approved text of an issue."""
+    return f"agent/intent-{number}", f"changes/{number}/intent.md"
+
+
+def read_and_validate_approved_intent(github, number, stage):
+    """Return the approved issue text, or refuse it before anything is written."""
+    intent = format_validated_intent(github.read_approved_issue(number, stage.ready))
+    if github.read_file(*locate_frozen_intent(number)) not in (None, intent):
+        raise IssueRefused("Approved issue differs from the frozen intent. Review the saved branch.")
+    return intent
+
+
+def run_live_role(github, config, number, role, actor):
     """Verify the role's stage and frozen intent before starting the contract author."""
     settings = validate_live_role(config, role)
-    column, project, item = github.read_card(number)
-    branch = f"agent/intent-{number}"
-    path = f"changes/{number}/intent.md"
+    column = github.read_stage(number)
+    branch, path = locate_frozen_intent(number)
     if column == CONTRACT.ready:
-        issue = github.read_approved_issue(number, project["id"], item)
-        intent = format_validated_intent(issue)
+        intent = read_and_validate_approved_intent(github, number, CONTRACT)
         github.start_branch(branch)
-        saved = github.read_file(branch, path)
-        if saved is None:
+        if github.read_file(branch, path) is None:
             github.create_file(branch, path, intent, f"Freeze approved intent for #{number}")
-        elif saved != intent:
-            raise RuntimeError("Approved issue differs from the frozen intent. Review the saved branch.")
         github.move_card(number, CONTRACT.ready, CONTRACT.active)
     elif column == CONTRACT.active:
+        if actor != config["launcher"]["maintainer"]:
+            return "Only the maintainer can resume work"
         intent = github.read_file(branch, path)
         if intent is None:
             raise RuntimeError("Missing frozen intent. Review and return the card to Ready for contract.")
@@ -141,7 +213,7 @@ def advance_merged_contract(github, config, pull_number):
     if not number:
         return "Unrelated pull request"
     issue = github.repo(f"issues/{number}")
-    if issue["state"] != "open" or "pull_request" in issue or github.read_card(number)[0] != CONTRACT.active:
+    if issue["state"] != "open" or "pull_request" in issue or github.read_stage(number) != CONTRACT.active:
         return "Contract already handled or withdrawn"
     recorded = github.find_pull(f"agent/contract-{number}")
     if not recorded or recorded["number"] != pull_number or not recorded["merged_at"]:
