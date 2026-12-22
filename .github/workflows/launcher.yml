@@ -17,6 +17,10 @@ on:
         default: contract_author
         options:
           - contract_author
+      merged_contract:
+        description: Pull request number of a merged contract. The workflow sets this itself.
+        type: number
+        required: false
 
 permissions:
   contents: read
@@ -27,7 +31,7 @@ jobs:
     name: Start the next approved issue
     # Other field changes are skipped here, before a runner starts.
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.merged_contract) ||
       (github.event_name == 'issues' && github.event.action == 'closed') ||
       (github.event_name == 'issues' && github.event.action == 'field_added' &&
        github.event.issue_field.name == 'Stage' &&
@@ -94,13 +98,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
 
+  # A pull request's run may not use the writer environment, which allows only main.
+  # So it starts a new run on main, which does the work.
   contract-merged:
-    name: Advance a merged contract
+    name: Hand over a merged contract
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.merged &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.head_ref, 'agent/contract-')
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write # to start the run on main
+    steps:
+      - run: gh workflow run launcher.yml --ref main --field merged_contract="$PR"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+
+  advance-contract:
+    name: Advance a merged contract
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.merged_contract
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency: *agent_queue
@@ -111,4 +131,4 @@ jobs:
       - run: python3 pipeline/launcher/launch.py contract-merged --pr "$PR"
         env:
           GH_TOKEN: ${{ steps.writer.outputs.token }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ inputs.merged_contract }}

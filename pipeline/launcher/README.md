@@ -55,13 +55,15 @@ The launcher writes the approved title and body to `changes/<issue>/intent.md`,
 without spaces at the ends of lines, on `agent/intent-<issue>` before claiming the card. A retry in **Contract** requires
 the same frozen text. A different saved snapshot requires maintainer review.
 An existing rehearsal card needs a fresh move into **Ready for contract**.
-A verified contract merge advances the card to **Ready for coding**. The planner is disabled.
+Merging a contract starts a new launcher run on main, because the writer environment
+allows only main. That run verifies the merge and advances the card to **Ready for coding**.
+The planner is disabled.
 
 For the first trial use a public repository and a disposable Ubuntu runner
 with KVM. The sandbox policy allows outbound GET requests, so do not use
 this configuration on private code. The writer environment must allow only
 main and the launcher must have its own federation policy.
-That policy must allow the trigger events `issues`, `pull_request` and `workflow_dispatch`.
+That policy must allow the trigger events `issues` and `workflow_dispatch`.
 If you set it up before board moves started the launcher, add `issues` in the writer
 app's settings. Without it, the run cannot sign in when a card moves or an issue closes.
 

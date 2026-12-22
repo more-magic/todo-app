@@ -209,7 +209,7 @@ def describe_federation_policy(organisation, repository, default_branch, role, i
   3. For the supervised launcher, add a separate policy for {repository}:
        Workflow file:   .github/workflows/launcher.yml
        Branch:          {default_branch}
-       Trigger events:  Selected events, only issues, pull_request and workflow_dispatch
+       Trigger events:  Selected events, only issues and workflow_dispatch
        Extra claim:     environment = writer"""
     return f"""The {role} app, {slug}:
   1. Add {repository} to the installation: {installation["html_url"]}
