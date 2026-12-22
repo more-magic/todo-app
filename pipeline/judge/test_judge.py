@@ -68,6 +68,7 @@ class Codeowners(unittest.TestCase):
             ".github/workflows/judge.yml",
             "pipeline/judge/judge.py",
             "pipeline.toml",
+            "contract/7/criteria.md",
             "app/contract/a.md",
             "app/backend/contract/tests/a.py",
             "AGENTS.md",

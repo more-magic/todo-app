@@ -75,8 +75,9 @@ secrets `DOCKER_TOKEN` (Docker personal access token for sandbox login)
 and `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`). A secret in
 the review environment is unavailable to this workflow.
 
-Review the draft on `agent/contract-<issue>`. The host checks syntax and scans
-for secrets. It never executes generated tests.
+Review the pull request from `agent/contract-<issue>`. It opens ready for review, because
+the agent has finished. GitHub requests a review from the owner of `/contract/` in
+`CODEOWNERS`. The host checks syntax and scans for secrets. It never executes generated tests.
 
 The sandbox receives a disposable copy of tracked files without Git metadata.
 Claude Code uses read-only tools. The kit supplies a placeholder in the VM,

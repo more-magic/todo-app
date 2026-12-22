@@ -107,7 +107,7 @@ def publish_contract_branch(github, branch, number, base, files):
 
 
 def create_draft_contract_pull_request(github, number, intent, settings):
-    """Create a draft from a saved contract branch or run the author and publish a new one."""
+    """Open a pull request from a saved contract branch, or run the author and publish a new one."""
     branch = f"agent/contract-{number}"
     if github.find_pull(branch):
         return "Contract pull request already exists"
@@ -139,10 +139,9 @@ def create_draft_contract_pull_request(github, number, intent, settings):
         dict(
             head=branch,
             base="main",
-            draft=True,
             title=f"Review the acceptance contract for #{number}",
             body=f"Part of #{number}\n\nReview the criteria, assumptions and proposed "
             "tests together. The launcher has not executed the generated tests.",
         ),
     )
-    return f"Opened contract draft #{pull['number']}"
+    return f"Opened contract pull request #{pull['number']}"

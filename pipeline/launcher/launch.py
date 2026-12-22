@@ -2,7 +2,7 @@
 
 The workflow checks out the pipeline and passes a scenario. The launcher picks
 the next card from the board, checks the live issue, prepares the role's workspace
-and publishes a draft PR. Claude Code runs inside Docker Sandbox, and the writer
+and opens a pull request. Claude Code runs inside Docker Sandbox, and the writer
 credentials stay on the runner.
 """
 
