@@ -99,7 +99,7 @@ def create_draft_contract_pull_request(github, number, intent, settings):
             criteria, tests = run_contract_author(workspace, intent, settings)
             files = {intent_path: intent, criteria_path: criteria, tests_path: tests}
             scan_contract_files_for_secrets(files, Path(folder) / "publication")
-            if github.read_card(number)[0] != "Contract":
+            if github.read_stage(number) != "Contract":
                 raise RuntimeError("Card moved while the contract author was running")
             publish_contract_branch(github, branch, number, base, files)
     pull = github.repo("pulls", dict(head=branch, base="main", draft=True,

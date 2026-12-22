@@ -1,11 +1,16 @@
 """Exercise the launcher against an in-memory project, including interrupted requests."""
 
+import io
+import os
+from contextlib import redirect_stdout
 from pathlib import Path
+import tempfile
 import tomllib
 import unittest
 from unittest.mock import patch
 
 import launch
+from github import IssueRefused
 
 BODY = "\r\n".join(f"### {heading}\r\n\r\nAn example\r\n" for heading in launch.HEADINGS)
 NORMAL_BODY = BODY.replace("\r\n", "\n")
@@ -30,9 +35,9 @@ class Project:
         assert path == "issues/7"
         return self.issue
 
-    def read_card(self, number):
+    def read_stage(self, number):
         """Read the current column."""
-        return self.column, {}, "item"
+        return self.column
 
     def move_card(self, number, expected, target):
         """Apply one expected transition."""
@@ -81,7 +86,7 @@ class LauncherTests(unittest.TestCase):
     def test_invalid_scenario_arguments(self):
         """Reject missing or invalid targets before contacting GitHub."""
         with patch("sys.stderr"):
-            for args in (["run", "--role", "contract_author", "--issue", "0"], ["resume", "--pr", "1"],
+            for args in (["select", "--moved", "0"], ["issue-closed"], ["run", "--role", "contract_author", "--issue", "0"], ["resume", "--pr", "1"],
                          ["contract-merged", "--issue", "1"], ["start"]):
                 with self.assertRaises(SystemExit):
                     launch.parse_arguments(args)
@@ -155,3 +160,99 @@ class LauncherTests(unittest.TestCase):
         body = NORMAL_BODY.replace("An example", allowed, 1)
         intent = launch.format_validated_intent(dict(title="Title \u2764\ufe0f", body=body))
         self.assertEqual(intent, f"# Title \u2764\ufe0f\n\n{body}\n")
+
+
+class SelectionTests(unittest.TestCase):
+    """Check which card is taken next."""
+
+    def setUp(self):
+        """Prepare a board where every waiting issue is approved."""
+        self.config = dict(roles=dict(contract_author=dict(live=True)))
+        self.cards = [self.card(5, stage="Contract"), self.card(9), self.card(7)]
+        self.refused = {}
+        self.project = Project(dict(maintainer="owner"))
+        self.project.read_queue = lambda: self.cards
+        self.project.read_approved_issue = self.read_approved_issue
+        self.log = io.StringIO()
+
+    def card(self, number, stage="Ready for contract", blockers=()):
+        """Describe one card on the board."""
+        return dict(number=number, stage=stage, blockers=list(blockers))
+
+    def read_approved_issue(self, number, stage):
+        """Return a valid issue unless the test refuses it."""
+        if number in self.refused:
+            raise self.refused[number]
+        return dict(number=number, title="Example", body=BODY)
+
+    def select(self, moved=None):
+        """Select a card and collect what the launcher printed."""
+        with redirect_stdout(self.log):
+            return launch.select_next_card(self.project, self.config, moved)
+
+    def test_topmost_ready_card_wins_over_the_moved_card(self):
+        """Follow the board order, not the order of the moves."""
+        self.assertEqual(self.select(moved=7), (9, "contract_author"))
+
+    def test_blocked_card_waits_in_place(self):
+        """Take the next card and explain why the first one waits."""
+        self.cards[1]["blockers"] = ["#3"]
+        self.assertEqual(self.select(moved=9), (7, "contract_author"))
+        self.assertIn("#9 waits for #3", self.log.getvalue())
+
+    def test_refused_card_does_not_hold_up_the_queue(self):
+        """Skip a card that needs attention, with a warning."""
+        self.refused[9] = IssueRefused("not approved")
+        self.assertEqual(self.select(), (7, "contract_author"))
+        self.assertIn("#9 was not started: not approved", self.log.getvalue())
+
+    def test_refused_move_fails_visibly(self):
+        """Fail the run that the person's own move started, also when another card is ready."""
+        self.refused[7] = IssueRefused("not approved")
+        with self.assertRaisesRegex(IssueRefused, "not approved"):
+            self.select(moved=7)
+
+    def test_changed_frozen_intent_is_skipped(self):
+        """Do not select a card that the run itself would refuse."""
+        self.project.files["agent/intent-9"] = {"changes/9/intent.md": "older text"}
+        self.assertEqual(self.select(), (7, "contract_author"))
+
+    def test_other_errors_stop_the_selection(self):
+        """Do not mistake a GitHub failure for a refused issue."""
+        self.refused[9] = RuntimeError("Cannot read card")
+        with self.assertRaisesRegex(RuntimeError, "Cannot read"):
+            self.select()
+
+    def test_nothing_to_do(self):
+        """Select nothing from an empty stage or for a disabled role."""
+        self.config["roles"]["contract_author"]["live"] = False
+        self.assertIsNone(self.select())
+        self.config["roles"]["contract_author"]["live"] = True
+        self.cards = self.cards[:1]
+        self.assertIsNone(self.select())
+
+    def test_selection_is_written_for_the_next_step(self):
+        """Write the issue and role only when a card was selected."""
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "output"
+            output.touch()
+            args = launch.parse_arguments(["select"])
+            with patch.dict(os.environ, GITHUB_OUTPUT=str(output)):
+                launch.run_scenario(self.project, self.config, args, "anyone")
+                self.assertEqual(output.read_text(), "issue=9\nrole=contract_author\n")
+                self.cards = []
+                self.assertEqual(launch.run_scenario(self.project, self.config, args, "anyone"), "No card is ready")
+            self.assertEqual(output.read_text(), "issue=9\nrole=contract_author\n")
+
+    def test_closed_issue_moves_to_done(self):
+        """Move only an issue that is still closed and has a stage."""
+        args = launch.parse_arguments(["issue-closed", "--issue", "7"])
+        launch.run_scenario(self.project, self.config, args, "anyone")
+        self.assertEqual(self.project.column, "Ready for contract")
+        self.project.issue["state"] = "closed"
+        for _ in range(2):
+            self.assertEqual(launch.run_scenario(self.project, self.config, args, "anyone"), "Done")
+            self.assertEqual(self.project.column, "Done")
+        self.project.column = None
+        launch.run_scenario(self.project, self.config, args, "anyone")
+        self.assertIsNone(self.project.column)
