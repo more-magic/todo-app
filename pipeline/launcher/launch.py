@@ -237,7 +237,8 @@ def format_validated_intent(issue):
         answers = [text.strip() for title, text in zip(parts[1::2], parts[2::2], strict=True) if title == heading]
         if len(answers) != 1 or answers[0] in ("", "_No response_"):
             raise ValueError(f"Missing or ambiguous issue section: {heading}")
-    return f"# {issue['title']}\n\n{body}\n"
+    text = body.rstrip("\n")
+    return f"# {issue['title']}\n\n{text}\n"
 
 
 def refuse_hidden_content_and_images(title, body):

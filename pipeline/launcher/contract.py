@@ -13,7 +13,7 @@ CREDENTIALS = ("DOCKER_USERNAME", "DOCKER_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
 
 
 def parse_and_validate_contract_response(raw):
-    """Validate Claude's response without executing any generated code."""
+    """Validate Claude's response without executing it; return both files ending in one line break."""
     try:
         if len(raw) > 256_000:
             raise ValueError
@@ -30,7 +30,7 @@ def parse_and_validate_contract_response(raw):
             raise ValueError
     except (KeyError, ValueError, TypeError, SyntaxError, RecursionError):
         raise RuntimeError("Claude returned no valid contract and unittest module") from None
-    return files["criteria"], files["tests"]
+    return files["criteria"].rstrip() + "\n", files["tests"].rstrip() + "\n"
 
 
 def run_contract_author(workspace, intent, settings):
