@@ -164,12 +164,12 @@ class FederationPolicies(unittest.TestCase):
             self.assertIn(f"environment = {role}", text)
             self.assertIn(f"settings/apps/org-{role}", text)
 
-    def test_rehearsal_policy_only_applies_to_writer(self):
-        """Keep the rehearsal separate from the judge and the bootstrap workflow."""
+    def test_launcher_policy_only_applies_to_writer(self):
+        """Keep the launcher separate from the judge and the bootstrap workflow."""
         path = ".github/workflows/launcher.yml"
         self.assertNotIn(path, self.policy("judge"))
         self.assertIn(path, self.policy("writer"))
-        self.assertIn("only workflow_dispatch, issues and pull_request", self.policy("writer"))
+        self.assertIn("only workflow_dispatch and pull_request", self.policy("writer"))
         workflow = (r.TEMPLATES.parents[2] / path).read_text()
         self.assertIn("name: writer", workflow)
         self.assertIn("id-token: write", workflow)

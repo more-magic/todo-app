@@ -70,6 +70,53 @@ class GitHub:
             raise RuntimeError(f"Cannot {operation} on project {self.project}: {hint}")
         return result["data"]
 
+    def read_approved_issue(self, number, project_id, item_id):
+        """Read the issue and verify its most recent board approval before freezing it."""
+        owner, repo = self.repository.split("/")
+        query = """
+        query($owner:String!, $repo:String!, $number:Int!, $item:ID!) {
+          node(id:$item) {
+            ... on ProjectV2Item {
+              fieldValueByName(name:"Status") {
+                ... on ProjectV2ItemFieldSingleSelectValue { name updatedAt }
+              }
+            }
+          }
+          repository(owner:$owner, name:$repo) {
+            issue(number:$number) {
+              number title body state lastEditedAt createdAt
+              timelineItems(last:100, itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT, RENAMED_TITLE_EVENT]) {
+                nodes {
+                  __typename
+                  ... on ProjectV2ItemStatusChangedEvent {
+                    project { id } actor { __typename login } status wasAutomated createdAt
+                  }
+                  ... on RenamedTitleEvent { createdAt }
+                }
+              }
+            }
+          }
+        }
+        """
+        data = self.graphql(query, dict(owner=owner, repo=repo, number=number, item=item_id))
+        issue = data["repository"]["issue"]
+        status = (data["node"] or {}).get("fieldValueByName")
+        if not issue or issue["state"] != "OPEN" or not status or status["name"] != "Ready for contract":
+            raise RuntimeError("Issue is no longer ready for contract")
+        events = issue["timelineItems"]["nodes"]
+        move = next((event for event in reversed(events)
+                     if event and (event.get("project") or {}).get("id") == project_id), None)
+        if (not move or move["status"] != status["name"] or move["wasAutomated"]
+                or (move["actor"] or {}).get("__typename") != "User"
+                or move["createdAt"] < status["updatedAt"]):
+            raise RuntimeError("Cannot verify a human move into Ready for contract")
+        edits = [issue["lastEditedAt"] or issue["createdAt"]]
+        edits.extend(event["createdAt"] for event in events
+                     if event and event["__typename"] == "RenamedTitleEvent")
+        if max(edits) >= status["updatedAt"]:
+            raise RuntimeError("Issue changed since approval. Review it and move it back into Ready for contract.")
+        return issue
+
     def read_card(self, number):
         """Locate the issue on the configured project and read the current column."""
         owner, repo = self.repository.split("/")
@@ -142,11 +189,3 @@ class GitHub:
         if len(pulls) > 1:
             raise RuntimeError("Multiple pull requests for the work branch")
         return pulls[0] if pulls else None
-
-    def open_draft(self, number, branch, role):
-        """Publish the rehearsal as a draft without requesting review or merging it."""
-        return self.repo("pulls", {
-            "head": branch, "base": "main", "draft": True,
-            "title": f"Rehearse the {role} for issue #{number}",
-            "body": f"Part of #{number}\n\nSimulation only. No real agent ran. Keep this draft unmerged.",
-        })

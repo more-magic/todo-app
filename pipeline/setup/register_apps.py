@@ -15,7 +15,7 @@ For each app, the script:
   name. On any other rule it stops before registering anything, so that a person can review it;
 - stores the app's client ID in its environment. A private key left there from before is deleted;
 - prints the workload federation policy to add on the app's settings page. GitHub has no API
-  for these policies, and an app can have at most 10, so budget two writer policies per repository during the rehearsal.
+  for these policies, and an app can have at most 10, so budget two writer policies per repository during the launcher.
 
 Steps that need a person in the browser: for a new app, click "Create GitHub App" and install
 it; for every repository, add it to both installations and add the listed policies.
@@ -195,10 +195,10 @@ def describe_federation_policy(organisation, repository, default_branch, role, i
     launcher = ""
     if role == "writer":
         launcher = f"""
-  3. For the supervised rehearsal, add a separate policy for {repository}:
+  3. For the supervised launcher, add a separate policy for {repository}:
        Workflow file:   .github/workflows/launcher.yml
        Branch:          {default_branch}
-       Trigger events:  Selected events, only workflow_dispatch, issues and pull_request
+       Trigger events:  Selected events, only workflow_dispatch and pull_request
        Extra claim:     environment = writer"""
     return f"""The {role} app, {slug}:
   1. Add {repository} to the installation: {installation['html_url']}

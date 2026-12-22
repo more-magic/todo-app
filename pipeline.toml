@@ -13,17 +13,11 @@ low_risk_folders = [
 # A change with more added and deleted lines than this is never low risk.
 max_changed_lines = 500
 
-# Supervised rehearsal. Only issues with this label and author are eligible.
 [launcher]
 project = 2
 maintainer = "DenesPal"
 writer = "more-magic-writer[bot]"
-label = "launcher-demo"
-timeout_seconds = 60
-retries = 1
-retry_delay_seconds = 300
 
-# Only an explicit manual run can use a live role. Rehearsals always simulate.
 [roles.contract_author]
 live = true
 model = "sonnet"

@@ -131,12 +131,31 @@ class RestTests(unittest.TestCase):
         self.assertEqual(self.github.request.call_args.args[0],
                          "repos/org/repo/pulls?state=all&head=org%3Awork&base=main")
 
-    def test_open_draft_marks_pull_as_draft(self):
-        """Open an unmerged draft against main with issue context."""
-        self.github.request.return_value = {"number": 9}
-        self.assertEqual(self.github.open_draft(7, "work", "coder"), {"number": 9})
-        self.github.request.assert_called_once_with("repos/org/repo/pulls", {
-            "head": "work", "base": "main", "draft": True,
-            "title": "Rehearse the coder for issue #7",
-            "body": "Part of #7\n\nSimulation only. No real agent ran. Keep this draft unmerged.",
-        }, None)
+    def test_approval_requires_a_human_move_after_the_last_edit(self):
+        """Refuse bots, automation, unrelated boards, stale moves and ambiguous timestamps."""
+        status = dict(name="Ready for contract", updatedAt="2026-01-01T10:00:01Z")
+        move = dict(__typename="ProjectV2ItemStatusChangedEvent", project=dict(id="board"),
+                    status=status["name"], createdAt=status["updatedAt"], wasAutomated=False,
+                    actor=dict(__typename="User", login="editor"))
+        events = [move]
+        issue = dict(state="OPEN", lastEditedAt=None, createdAt="2026-01-01T09:00:00Z",
+                     timelineItems=dict(nodes=events))
+        self.github.graphql = Mock(return_value=dict(node=dict(fieldValueByName=status),
+                                                     repository=dict(issue=issue)))
+        read = self.github.read_approved_issue
+        self.assertIs(read(7, "board", "item"), issue)
+        for override in [dict(wasAutomated=True), dict(actor=None), dict(actor=dict(__typename="Bot")),
+                         dict(project=None), dict(project=dict(id="other")), dict(status="Backlog"),
+                         dict(createdAt=issue["createdAt"])]:
+            events[0] = {**move, **override}
+            with self.assertRaises(RuntimeError):
+                read(7, "board", "item")
+        events[0] = move
+        for edited in (status["updatedAt"], "2026-01-01T10:01:00Z"):
+            issue["lastEditedAt"] = edited
+            with self.assertRaisesRegex(RuntimeError, "changed"):
+                read(7, "board", "item")
+        issue["lastEditedAt"] = None
+        events.append(dict(__typename="RenamedTitleEvent", createdAt=status["updatedAt"]))
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            read(7, "board", "item")
