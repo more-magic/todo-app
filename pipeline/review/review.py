@@ -17,6 +17,7 @@ import sys
 from urllib.request import Request, urlopen
 
 INPUT = Path(".review")
+MAX_FILES = 300  # GitHub lists no more files than this for one comparison
 HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
@@ -42,26 +43,26 @@ def request_github(path, data=None, accept="application/vnd.github+json"):
         return response.read().decode(errors="replace")
 
 
+def compare_reviewed_commits(accept="application/vnd.github+json"):
+    """Return the change up to the reviewed commit, unaffected by later pushes."""
+    return request_github(f"compare/{os.environ['BASE_SHA']}...{os.environ['HEAD_SHA']}", accept=accept)
+
+
 def list_changed_files():
-    """Return GitHub's records of all files changed in the pull request."""
-    files, page = [], 1
-    while True:
-        batch = json.loads(request_github(f"pulls/{os.environ['PR_NUMBER']}/files?per_page=100&page={page}"))
-        files.extend(batch)
-        if len(batch) < 100:
-            return files
-        page += 1
+    """Return GitHub's records of the files changed up to the reviewed commit."""
+    files = json.loads(compare_reviewed_commits())["files"]
+    if len(files) >= MAX_FILES:
+        raise IncompleteReview(f"The change has {MAX_FILES} or more files, too many to review completely")
+    return files
 
 
 def prepare_review_input():
     """Save the description, the list of files and the diff of the exact reviewed commit."""
     pull = json.loads(request_github(f"pulls/{os.environ['PR_NUMBER']}"))
-    commits = f"{os.environ['BASE_SHA']}...{os.environ['HEAD_SHA']}"
     INPUT.mkdir()
     (INPUT / "pull_request.md").write_text(f"# {pull['title']}\n\n{pull['body'] or ''}\n", encoding="utf-8")
     (INPUT / "files.txt").write_text("".join(f"{file['filename']}\n" for file in list_changed_files()), encoding="utf-8")
-    (INPUT / "change.diff").write_text(request_github(f"compare/{commits}", accept="application/vnd.github.diff"),
-                                       encoding="utf-8")
+    (INPUT / "change.diff").write_text(compare_reviewed_commits("application/vnd.github.diff"), encoding="utf-8")
 
 
 def publish_review():

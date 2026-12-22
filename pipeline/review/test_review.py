@@ -19,6 +19,7 @@ class ReviewTests(unittest.TestCase):
     def setUp(self):
         """Replace GitHub with fixed answers and record what would be posted."""
         self.posted = []
+        self.files = FILES
         for replacement in (patch.dict(os.environ, ENV), patch.object(review, "request_github", self.answer)):
             replacement.start()
             self.addCleanup(replacement.stop)
@@ -29,8 +30,10 @@ class ReviewTests(unittest.TestCase):
             self.posted.append((path, data))
             return "{}"
         if path == "compare/base...head":
-            return "the diff"
-        return json.dumps(FILES if "/files" in path else dict(title="Title", body=None))
+            return "the diff" if accept.endswith("diff") else json.dumps(dict(files=self.files))
+        # Any other request, such as the pull request's latest file list, could change during the review.
+        self.assertEqual(path, "pulls/7")
+        return json.dumps(dict(title="Title", body=None))
 
     def publish(self, findings=(), files_read=("a.py", "image.png")):
         """Publish one result and return the posted review."""
@@ -54,6 +57,13 @@ class ReviewTests(unittest.TestCase):
         """Never pass without a review."""
         with self.assertRaisesRegex(review.IncompleteReview, "no review"):
             review.publish_review()
+        self.assertFalse(self.posted)
+
+    def test_too_many_files_fail(self):
+        """Do not mistake GitHub's shortened file list for the whole change."""
+        self.files = [dict(filename=f"{number}.py") for number in range(review.MAX_FILES)]
+        with self.assertRaisesRegex(review.IncompleteReview, "too many"):
+            self.publish()
         self.assertFalse(self.posted)
 
     def test_clean_review_is_posted(self):
