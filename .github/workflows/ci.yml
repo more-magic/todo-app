@@ -29,6 +29,15 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - run: app/backend/check.sh
 
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: app/backend/test_image.sh
+
   pipeline:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -103,7 +112,7 @@ jobs:
   # One result that stands for all jobs, so that a branch rule needs to name only this one.
   ci-ok:
     if: always()
-    needs: [backend, pipeline, files, secrets, dependencies]
+    needs: [backend, image, pipeline, files, secrets, dependencies]
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
