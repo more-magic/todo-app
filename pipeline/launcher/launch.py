@@ -48,8 +48,12 @@ def main():
     """Connect the selected scenario to the runner's trusted settings and writer identity."""
     args = parse_arguments(sys.argv[1:])
     config = tomllib.loads((HERE.parents[1] / "pipeline.toml").read_text())
-    github = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"],
-                    config["launcher"]["project"], config["launcher"]["stage_field"])
+    github = GitHub(
+        os.environ["GITHUB_REPOSITORY"],
+        os.environ["GH_TOKEN"],
+        config["launcher"]["project"],
+        config["launcher"]["stage_field"],
+    )
     print(run_scenario(github, config, args, os.environ["GITHUB_ACTOR"]))
 
 
@@ -265,9 +269,11 @@ def is_invisible_or_control_character(character):
     # Tab is ordinary spacing and the zero width joiner (U+200D) builds emoji.
     if character in "\n\t\u200d":
         return False
-    return (unicodedata.category(character) in ("Cc", "Cf", "Co")
-            or "\U000e0100" <= character <= "\U000e01ef"
-            or character in HANGUL_FILLERS)
+    return (
+        unicodedata.category(character) in ("Cc", "Cf", "Co")
+        or "\U000e0100" <= character <= "\U000e01ef"
+        or character in HANGUL_FILLERS
+    )
 
 
 if __name__ == "__main__":

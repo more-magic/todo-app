@@ -11,8 +11,15 @@ import review
 
 PATCH = "@@ -1,3 +1,3 @@ def example():\n first\n-old\n+new\n third\n@@ -20 +20,2 @@\n twenty\n+added\n\\ No newline at end of file"
 FILES = [dict(filename="a.py", patch=PATCH), dict(filename="image.png")]
-ENV = dict(GH_TOKEN="test", GITHUB_REPOSITORY="org/repo", PR_NUMBER="7", BASE_SHA="base", HEAD_SHA="head",
-           RUN_URL="https://example.com/run", RESULT="")
+ENV = dict(
+    GH_TOKEN="test",
+    GITHUB_REPOSITORY="org/repo",
+    PR_NUMBER="7",
+    BASE_SHA="base",
+    HEAD_SHA="head",
+    RUN_URL="https://example.com/run",
+    RESULT="",
+)
 
 
 class ReviewTests(unittest.TestCase):
@@ -83,7 +90,12 @@ class ReviewTests(unittest.TestCase):
 
     def test_findings_outside_the_diff_stay_in_the_review_text(self):
         """Avoid line comments that GitHub would reject."""
-        outside = [self.finding(line=0), self.finding(line=10), self.finding(path="other.py"), self.finding(path="image.png")]
+        outside = [
+            self.finding(line=0),
+            self.finding(line=10),
+            self.finding(path="other.py"),
+            self.finding(path="image.png"),
+        ]
         posted = self.publish([self.finding(), *outside])
         self.assertEqual(posted["comments"], [dict(path="a.py", line=2, side="RIGHT", body="**Wrong**\n\nIt fails.")])
         self.assertEqual(posted["body"].count("**Wrong**"), 4)

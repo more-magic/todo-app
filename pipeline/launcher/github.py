@@ -15,7 +15,8 @@ STAGE_VALUE = """
 }
 """
 
-CARD = """
+CARD = (
+    """
 query($owner:String!, $repo:String!, $issue:Int!) {
   repository(owner:$owner, name:$repo) {
     issue(number:$issue) {
@@ -23,9 +24,12 @@ query($owner:String!, $repo:String!, $issue:Int!) {
     }
   }
 }
-""" % STAGE_VALUE
+"""
+    % STAGE_VALUE
+)
 
-QUEUE = """
+QUEUE = (
+    """
 query($owner:String!, $project:Int!, $field:String!, $after:String) {
   organization(login:$owner) {
     projectV2(number:$project) {
@@ -46,7 +50,9 @@ query($owner:String!, $project:Int!, $field:String!, $after:String) {
     }
   }
 }
-""" % STAGE_VALUE
+"""
+    % STAGE_VALUE
+)
 
 APPROVAL = """
 query($owner:String!, $repo:String!, $issue:Int!) {
@@ -146,12 +152,16 @@ class GitHub:
         """Refuse unless the human author and the human mover are both maintainers or admins."""
         # The caller has already verified that the mover is a human user.
         if not author or author["__typename"] != "User" or not self.has_maintainer_role(author["login"]):
-            raise IssueRefused("The issue author is not a human user with the maintain or admin role. "
-                               "A maintainer should rewrite the report as a new issue.")
+            raise IssueRefused(
+                "The issue author is not a human user with the maintain or admin role. "
+                "A maintainer should rewrite the report as a new issue."
+            )
         if mover["login"] != author["login"] and not self.has_maintainer_role(mover["login"]):
-            raise IssueRefused("The person who moved the card does not have the maintain or admin role. "
-                               "A maintainer should review the issue, move the card out "
-                               "and move it back.")
+            raise IssueRefused(
+                "The person who moved the card does not have the maintain or admin role. "
+                "A maintainer should review the issue, move the card out "
+                "and move it back."
+            )
 
     def has_maintainer_role(self, login):
         """Return whether the user's repository role is maintain or admin."""
@@ -192,8 +202,9 @@ class GitHub:
                 issue = item["content"] or {}
                 if issue.get("state") == "OPEN" and issue["repository"]["nameWithOwner"] == self.repository:
                     value = (item["fieldValueByName"] or {}).get("issueFieldValue") or {}
-                    cards.append(dict(number=issue["number"], stage=value.get("name"),
-                                      blockers=list_unfinished_blockers(issue)))
+                    cards.append(
+                        dict(number=issue["number"], stage=value.get("name"), blockers=list_unfinished_blockers(issue))
+                    )
             page = project["items"]["pageInfo"]
             if not page["hasNextPage"]:
                 return cards
@@ -229,8 +240,11 @@ class GitHub:
 
     def create_file(self, branch, path, content, message):
         """Create a file without permission to overwrite an existing one."""
-        self.repo(f"contents/{path}", {"branch": branch, "message": message,
-                                      "content": base64.b64encode(content.encode()).decode()}, "PUT")
+        self.repo(
+            f"contents/{path}",
+            {"branch": branch, "message": message, "content": base64.b64encode(content.encode()).decode()},
+            "PUT",
+        )
 
     def start_branch(self, branch):
         """Create the work branch from current main, resuming an existing branch if needed."""
@@ -261,6 +275,8 @@ def list_unfinished_blockers(issue):
         elif blocker["state"] == "OPEN":
             blockers.append(f"#{blocker['number']}")
         elif blocker["stateReason"] != "COMPLETED":
-            blockers.append(f"#{blocker['number']}, which was closed without being completed. "
-                            "Check whether this issue still makes sense, then remove the dependency")
+            blockers.append(
+                f"#{blocker['number']}, which was closed without being completed. "
+                "Check whether this issue still makes sense, then remove the dependency"
+            )
     return blockers

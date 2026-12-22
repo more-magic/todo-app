@@ -113,11 +113,15 @@ def check_existing_app(role, installation):
         visible_without_login=app_visible_without_login(installation["app_slug"]),
     )
     if problems:
-        raise SetupError(f"{installation['app_slug']} differs from what the pipeline needs:\n  - "
-                         + "\n  - ".join(problems)
-                         + "\nFix these in the app's settings on GitHub, or delete the app and run this script again.")
-    print(f"{installation['app_slug']} matches. Not checked: the webhook, which repositories it reaches, "
-          "and its federation policies; GitHub shows these only in the browser.")
+        raise SetupError(
+            f"{installation['app_slug']} differs from what the pipeline needs:\n  - "
+            + "\n  - ".join(problems)
+            + "\nFix these in the app's settings on GitHub, or delete the app and run this script again."
+        )
+    print(
+        f"{installation['app_slug']} matches. Not checked: the webhook, which repositories it reaches, "
+        "and its federation policies; GitHub shows these only in the browser."
+    )
 
 
 # --- Pieces without side effects ---
@@ -151,9 +155,14 @@ def find_environment_problems(deployment_policy, branch_policies, default_branch
         return ["every branch and tag can use it"]
     if deployment_policy.get("protected_branches") or not deployment_policy.get("custom_branch_policies"):
         return ["it follows protected branches instead of a list of branches"]
-    problems = [f"a {policy.get('type', 'branch')} rule {policy['name']!r}" for policy in branch_policies
-                if (policy.get("type", "branch"), policy["name"]) != ("branch", default_branch)]
-    if not any((policy.get("type", "branch"), policy["name"]) == ("branch", default_branch) for policy in branch_policies):
+    problems = [
+        f"a {policy.get('type', 'branch')} rule {policy['name']!r}"
+        for policy in branch_policies
+        if (policy.get("type", "branch"), policy["name"]) != ("branch", default_branch)
+    ]
+    if not any(
+        (policy.get("type", "branch"), policy["name"]) == ("branch", default_branch) for policy in branch_policies
+    ):
         problems.append(f"no branch rule for {default_branch}")
     elif len(branch_policies) - len(problems) > 1:
         problems.append(f"more than one branch rule for {default_branch}")
@@ -183,7 +192,9 @@ def build_manifest(organisation, name, template, redirect_url):
 def check_app_matches_manifest(app, manifest):
     """Raise SetupError if GitHub registered other permissions or events than the manifest asked for."""
     if app["permissions"] != manifest["default_permissions"]:
-        raise SetupError(f"{app['slug']}: permissions are {app['permissions']}, expected {manifest['default_permissions']}")
+        raise SetupError(
+            f"{app['slug']}: permissions are {app['permissions']}, expected {manifest['default_permissions']}"
+        )
     if sorted(app["events"]) != sorted(manifest["default_events"]):
         raise SetupError(f"{app['slug']}: events are {app['events']}, expected {manifest['default_events']}")
 
@@ -201,13 +212,13 @@ def describe_federation_policy(organisation, repository, default_branch, role, i
        Trigger events:  Selected events, only issues, pull_request and workflow_dispatch
        Extra claim:     environment = writer"""
     return f"""The {role} app, {slug}:
-  1. Add {repository} to the installation: {installation['html_url']}
+  1. Add {repository} to the installation: {installation["html_url"]}
   2. Add a workload federation policy: https://github.com/organizations/{organisation}/settings/apps/{slug}
      Credentials, Workload federation tab, New policy. Issuer: keep GitHub Actions.
        Repository:      {repository}
-       Workflow file:   {trusted['workflow']}
+       Workflow file:   {trusted["workflow"]}
        Branch:          {default_branch}
-       Trigger events:  Selected events, only {trusted['event']}
+       Trigger events:  Selected events, only {trusted["event"]}
        Extra claim:     environment = {role}
      If the first run cannot sign in, remove the extra claim: the environment may not be in the token.
      Its branch rule still applies either way.{launcher}"""
@@ -224,10 +235,10 @@ def code_from_redirect(address, state):
 def build_form_page(organisation, manifest, state):
     """Return the local page that sends the manifest to GitHub."""
     action = f"https://github.com/organizations/{organisation}/settings/apps/new?state={state}"
-    return f"""<!DOCTYPE html><meta charset="utf-8"><title>Register {escape(manifest['name'])}</title>
+    return f"""<!DOCTYPE html><meta charset="utf-8"><title>Register {escape(manifest["name"])}</title>
 <form action="{escape(action)}" method="post">
 <input type="hidden" name="manifest" value="{escape(json.dumps(manifest))}">
-<p>This sends the settings of the app <b>{escape(manifest['name'])}</b> to GitHub.</p>
+<p>This sends the settings of the app <b>{escape(manifest["name"])}</b> to GitHub.</p>
 <button type="submit">Continue to GitHub</button></form>
 <script>document.forms[0].submit()</script>"""
 
@@ -262,18 +273,35 @@ def prepare_environment(repository, role, default_branch):
     """Create the role's environment if it is missing, then check that only the default branch can use it."""
     path = f"repos/{repository}/environments/{role}"
     if not gh_succeeds(["api", path, "--silent"]):
-        gh(["api", "-X", "PUT", path, "--silent", "--input", "-"],
-           stdin=json.dumps({"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}))
-        gh(["api", "-X", "POST", f"{path}/deployment-branch-policies",
-            "-f", f"name={default_branch}", "-f", "type=branch", "--silent"])
+        gh(
+            ["api", "-X", "PUT", path, "--silent", "--input", "-"],
+            stdin=json.dumps(
+                {"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}
+            ),
+        )
+        gh(
+            [
+                "api",
+                "-X",
+                "POST",
+                f"{path}/deployment-branch-policies",
+                "-f",
+                f"name={default_branch}",
+                "-f",
+                "type=branch",
+                "--silent",
+            ]
+        )
         print(f"Environment {role}: created, for the branch {default_branch} only.")
     deployment_policy = json.loads(gh(["api", path, "--jq", ".deployment_branch_policy"]) or "null")
     lines = gh(["api", "--paginate", f"{path}/deployment-branch-policies", "--jq", ".branch_policies[]"]).splitlines()
     problems = find_environment_problems(deployment_policy, [json.loads(line) for line in lines], default_branch)
     if problems:
-        raise SetupError(f"the environment {role} can be used by more than the branch {default_branch}:\n  - "
-                         + "\n  - ".join(problems)
-                         + "\nReview and remove these rules in the repository's environment settings, then run this script again.")
+        raise SetupError(
+            f"the environment {role} can be used by more than the branch {default_branch}:\n  - "
+            + "\n  - ".join(problems)
+            + "\nReview and remove these rules in the repository's environment settings, then run this script again."
+        )
     print(f"Environment {role}: only the branch {default_branch} can use it.")
 
 

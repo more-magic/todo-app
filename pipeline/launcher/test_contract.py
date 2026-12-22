@@ -13,8 +13,9 @@ import launch
 from test_launch import Project, BODY
 
 TESTS = "import unittest\nclass Check(unittest.TestCase):\n    def test_document(self): self.fail()"
-RESULT = json.dumps(dict(subtype="success", is_error=False,
-                         result=json.dumps(dict(criteria="A criterion", tests=TESTS))))
+RESULT = json.dumps(
+    dict(subtype="success", is_error=False, result=json.dumps(dict(criteria="A criterion", tests=TESTS)))
+)
 ENV = dict(DOCKER_TOKEN="test", DOCKER_USERNAME="test", CLAUDE_CODE_OAUTH_TOKEN="test")
 
 
@@ -38,8 +39,12 @@ class ContractTests(unittest.TestCase):
         """Refuse typos, unsafe names, disabled roles and roles without handlers."""
         self.config["roles"]["../contract_author"] = self.author
         self.config["roles"]["reviewer"] = self.author
-        for role, reason in (("typo", "Unknown"), ("../contract_author", "Unknown"),
-                             ("planner", "disabled"), ("reviewer", "No live handler")):
+        for role, reason in (
+            ("typo", "Unknown"),
+            ("../contract_author", "Unknown"),
+            ("planner", "disabled"),
+            ("reviewer", "No live handler"),
+        ):
             args = launch.parse_arguments(["run", "--role", role, "--issue", "7"])
             with patch.object(self.project, "repo") as api, self.assertRaisesRegex(ValueError, reason):
                 launch.run_scenario(self.project, self.config, args, "owner")
@@ -47,8 +52,13 @@ class ContractTests(unittest.TestCase):
 
     def test_validate_live_settings(self):
         """Reject ambiguous enablement, missing models and invalid timeouts."""
-        for overrides in (dict(live="true"), dict(model=""), dict(model="simulation"),
-                          dict(timeout_seconds=0), dict(timeout_seconds=True)):
+        for overrides in (
+            dict(live="true"),
+            dict(model=""),
+            dict(model="simulation"),
+            dict(timeout_seconds=0),
+            dict(timeout_seconds=True),
+        ):
             with patch.dict(self.author, overrides), self.assertRaises(ValueError):
                 self.request_live_contract()
 
@@ -108,8 +118,12 @@ class ContractTests(unittest.TestCase):
 
     def test_reject_invalid_contracts(self):
         """Refuse model errors, extra output paths, syntax errors and absent tests."""
-        for data in (dict(criteria="a", tests="pass"), dict(criteria="a", tests="def test_x("),
-                     dict(criteria="a", tests=TESTS, extra="x"), dict(criteria="", tests=TESTS)):
+        for data in (
+            dict(criteria="a", tests="pass"),
+            dict(criteria="a", tests="def test_x("),
+            dict(criteria="a", tests=TESTS, extra="x"),
+            dict(criteria="", tests=TESTS),
+        ):
             raw = json.dumps(dict(subtype="success", is_error=False, result=json.dumps(data)))
             with self.assertRaises(RuntimeError):
                 contract.parse_and_validate_contract_response(raw)
@@ -124,8 +138,9 @@ class ContractTests(unittest.TestCase):
             driver.write_text("exec sleep 10\n")
             with patch.object(contract, "CONTRACT_AUTHOR_SCRIPT", driver):
                 with self.assertRaises(subprocess.TimeoutExpired):
-                    contract.run_contract_author(Path(folder) / "workspace", self.intent,
-                                                 dict(model="test", timeout_seconds=0.1))
+                    contract.run_contract_author(
+                        Path(folder) / "workspace", self.intent, dict(model="test", timeout_seconds=0.1)
+                    )
 
     def test_driver_failure_with_inherited_stdout(self):
         """Report a failed driver even when a background process keeps stdout open."""
@@ -179,9 +194,12 @@ fi
 
     def test_scan_failure_blocks_publication(self):
         """Do not publish if the scanner fails."""
-        with patch.dict(os.environ, ENV), patch("contract.run_contract_author", return_value=("A", TESTS)), \
-                patch("contract.scan_contract_files_for_secrets", side_effect=RuntimeError("scan failed")), \
-                patch("contract.publish_contract_branch") as publish:
+        with (
+            patch.dict(os.environ, ENV),
+            patch("contract.run_contract_author", return_value=("A", TESTS)),
+            patch("contract.scan_contract_files_for_secrets", side_effect=RuntimeError("scan failed")),
+            patch("contract.publish_contract_branch") as publish,
+        ):
             with self.assertRaisesRegex(RuntimeError, "scan failed"):
                 self.request_live_contract()
             publish.assert_not_called()
@@ -192,15 +210,26 @@ fi
         github.find_pull.return_value = None
         github.read_stage.return_value = "Contract"
         github.read_file.return_value = None
-        github.repo.side_effect = [{"tree": {"sha": "base"}}, {"sha": "tree"}, {"sha": "commit"},
-                                  {}, TimeoutError(), {"number": 8}]
-        with patch.dict(os.environ, ENV), patch("contract.run_contract_author", return_value=("A", TESTS)) as run, \
-                patch("contract.scan_contract_files_for_secrets") as scan:
+        github.repo.side_effect = [
+            {"tree": {"sha": "base"}},
+            {"sha": "tree"},
+            {"sha": "commit"},
+            {},
+            TimeoutError(),
+            {"number": 8},
+        ]
+        with (
+            patch.dict(os.environ, ENV),
+            patch("contract.run_contract_author", return_value=("A", TESTS)) as run,
+            patch("contract.scan_contract_files_for_secrets") as scan,
+        ):
             with self.assertRaises(TimeoutError):
                 contract.create_draft_contract_pull_request(github, 7, self.intent, {})
             files = github.repo.call_args_list[1].args[1]["tree"]
-            self.assertEqual({entry["path"] for entry in files},
-                             {"changes/7/intent.md", "contract/7/criteria.md", "contract/7/test_acceptance.py"})
+            self.assertEqual(
+                {entry["path"] for entry in files},
+                {"changes/7/intent.md", "contract/7/criteria.md", "contract/7/test_acceptance.py"},
+            )
             github.read_file.side_effect = [self.intent, "A", TESTS]
             contract.create_draft_contract_pull_request(github, 7, self.intent, {})
             self.assertTrue(github.repo.call_args.args[1]["draft"])
