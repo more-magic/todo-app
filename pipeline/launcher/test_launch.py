@@ -286,6 +286,19 @@ class SelectionTests(unittest.TestCase):
                 self.assertEqual(launch.run_scenario(self.project, self.config, args, "anyone"), "No card is ready")
             self.assertEqual(output.read_text(), "issue=9\nrole=contract_author\n")
 
+    def test_new_issue_goes_to_the_backlog(self):
+        """Set the first stage only on an open issue that has none."""
+        args = launch.parse_arguments(["issue-opened", "--issue", "7"])
+        launch.run_scenario(self.project, self.config, args, "anyone")
+        self.assertEqual(self.project.column, "Ready for contract")
+        self.project.column = None
+        self.project.issue["state"] = "closed"
+        launch.run_scenario(self.project, self.config, args, "anyone")
+        self.assertIsNone(self.project.column)
+        self.project.issue["state"] = "open"
+        self.assertEqual(launch.run_scenario(self.project, self.config, args, "anyone"), "Backlog")
+        self.assertEqual(self.project.column, "Backlog")
+
     def test_closed_issue_moves_to_done(self):
         """Move only an issue that is still closed and has a stage."""
         args = launch.parse_arguments(["issue-closed", "--issue", "7"])

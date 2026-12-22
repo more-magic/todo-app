@@ -83,6 +83,14 @@ query($owner:String!, $repo:String!, $issue:Int!) {
 }
 """
 
+STAGE_FIELDS = """
+query($owner:String!, $repo:String!) {
+  repository(owner:$owner, name:$repo) {
+    issueFields(first:100) { nodes { ... on IssueFieldSingleSelect { id name options { id name } } } }
+  }
+}
+"""
+
 MOVE = """
 mutation($issue:ID!, $field:ID!, $option:ID!) {
   setIssueFieldValue(input:{issueId:$issue, issueFields:[{fieldId:$field, singleSelectOptionId:$option}]}) {
@@ -209,11 +217,21 @@ class GitHub:
                 return cards
             after = page["endCursor"]
 
+    def read_stage_field(self):
+        """Read the definition of the stage field, for an issue that has no stage yet."""
+        owner, repo = self.repository.split("/")
+        repository = self.graphql(STAGE_FIELDS, dict(owner=owner, repo=repo))["repository"] or {}
+        for field in (repository.get("issueFields") or {}).get("nodes", []):
+            if field and field.get("name") == self.stage_field:
+                return field
+        raise RuntimeError(f"Cannot find the issue field {self.stage_field}")
+
     def move_card(self, number, expected, target):
         """Recheck the stage before writing and verify the move before doing more work."""
         current, issue_id, field = self.read_card(number)
-        if current is None or current != expected or field is None:
+        if current != expected:
             raise RuntimeError("Card changed before the move")
+        field = field or self.read_stage_field()
         options = {option["name"]: option["id"] for option in field["options"]}
         if target not in options:
             raise RuntimeError(f"Issue field {self.stage_field} has no option named {target!r}")

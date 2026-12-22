@@ -4,7 +4,7 @@ on:
     branches: [main]
     types: [closed]
   issues:
-    types: [field_added, closed] # field_added also covers a changed value
+    types: [opened, field_added, closed] # field_added also covers a changed value
   workflow_dispatch:
     inputs:
       issue:
@@ -97,6 +97,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+
+  # Outside the agent queue, so that a new issue does not wait for a running agent.
+  new-issue:
+    name: Put a new issue into the backlog
+    if: github.event_name == 'issues' && github.event.action == 'opened'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: *writer_environment
+    steps:
+      - *checkout_main
+      - *sign_in
+      - run: python3 pipeline/launcher/launch.py issue-opened --issue "$OPENED"
+        env:
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
+          OPENED: ${{ github.event.issue.number }}
 
   # A pull request's run may not use the writer environment, which allows only main.
   # So it starts a new run on main, which does the work.

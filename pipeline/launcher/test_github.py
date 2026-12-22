@@ -57,13 +57,30 @@ class CardTests(unittest.TestCase):
         self.github.request.assert_called_once()
 
     def test_issue_without_a_stage(self):
-        """Report no stage and never write one."""
+        """Report no stage and refuse a move that expects one."""
         self.github.request.return_value = dict(
             data=dict(repository=dict(issue=dict(id="issue", issueFieldValues=dict(nodes=[]))))
         )
         self.assertIsNone(self.github.read_stage(7))
         with self.assertRaisesRegex(RuntimeError, "changed"):
-            self.github.move_card(7, None, "Coding")
+            self.github.move_card(7, "Backlog", "Coding")
+
+    def test_first_stage(self):
+        """Look up the stage field when the issue has no value to read it from."""
+        empty = dict(data=dict(repository=dict(issue=dict(id="issue", issueFieldValues=dict(nodes=[])))))
+        stage = dict(id="field", name="Stage", options=[dict(id="option", name="Backlog")])
+        for nodes in ([], [{}, None, dict(id="other", name="Priority", options=[])]):
+            missing = dict(data=dict(repository=dict(issueFields=dict(nodes=nodes))))
+            self.github.request.side_effect = [empty, missing]
+            with self.assertRaisesRegex(RuntimeError, "Cannot find the issue field Stage"):
+                self.github.move_card(7, None, "Backlog")
+        fields = dict(data=dict(repository=dict(issueFields=dict(nodes=[{}, stage]))))
+        self.github.request.side_effect = [empty, fields, dict(data={}), self.card("Backlog")]
+        self.github.move_card(7, None, "Backlog")
+        self.assertEqual(
+            self.github.request.call_args_list[-2].args[1]["variables"],
+            dict(issue="issue", field="field", option="option"),
+        )
 
     def test_move_error_names_the_operation_without_echoing_response_text(self):
         """Distinguish a write permission failure without leaking a GitHub payload."""

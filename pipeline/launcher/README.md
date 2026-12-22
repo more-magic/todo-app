@@ -27,6 +27,9 @@ changes, but not when a project field changes. The field needs the options Backl
 Ready for contract, Contract, Ready for coding, Coding and Done. Its name is set in
 `pipeline.toml` and repeated in the workflow filter.
 
+A new issue gets the stage **Backlog** automatically, because GitHub cannot give the field
+a default value. The project's own Status field is not used.
+
 ## Queue
 
 The launcher starts when a card enters **Ready for contract**, when an issue is closed
