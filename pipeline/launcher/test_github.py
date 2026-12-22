@@ -139,7 +139,8 @@ class RestTests(unittest.TestCase):
                     actor=dict(__typename="User", login="editor"))
         events = [move]
         issue = dict(state="OPEN", lastEditedAt=None, createdAt="2026-01-01T09:00:00Z",
-                     timelineItems=dict(nodes=events))
+                     author=dict(__typename="User", login="writer"), timelineItems=dict(nodes=events))
+        self.github.request.return_value = dict(role_name="maintain")
         self.github.graphql = Mock(return_value=dict(node=dict(fieldValueByName=status),
                                                      repository=dict(issue=issue)))
         read = self.github.read_approved_issue
@@ -159,3 +160,98 @@ class RestTests(unittest.TestCase):
         events.append(dict(__typename="RenamedTitleEvent", createdAt=status["updatedAt"]))
         with self.assertRaisesRegex(RuntimeError, "changed"):
             read(7, "board", "item")
+
+
+class MaintainerTests(unittest.TestCase):
+    """Check who may write and approve an issue without contacting GitHub."""
+
+    def setUp(self):
+        """Prepare an approved issue with a separate author and mover."""
+        self.github = GitHub("org/repo", "unused", 2)
+        status = dict(name="Ready for contract", updatedAt="2026-01-01T10:00:01Z")
+        self.move = dict(__typename="ProjectV2ItemStatusChangedEvent", project=dict(id="board"),
+                         status=status["name"], createdAt=status["updatedAt"], wasAutomated=False,
+                         actor=dict(__typename="User", login="mover"))
+        self.issue = dict(state="OPEN", lastEditedAt=None, createdAt="2026-01-01T09:00:00Z",
+                          author=dict(__typename="User", login="author"),
+                          timelineItems=dict(nodes=[self.move]))
+        self.github.graphql = Mock(return_value=dict(node=dict(fieldValueByName=status),
+                                                     repository=dict(issue=self.issue)))
+        self.roles = dict(author="maintain", mover="admin")
+        self.github.request = Mock(side_effect=self.answer_role_request)
+
+    def answer_role_request(self, path, data=None, method=None):
+        """Answer like the permission endpoint, including its misleading legacy field."""
+        login = path.split("/")[-2]
+        if login not in self.roles:
+            raise HTTPError("url", 404, "missing", {}, None)
+        return dict(permission="write", role_name=self.roles[login])
+
+    def read(self):
+        """Read the issue as the launcher does before freezing it."""
+        return self.github.read_approved_issue(7, "board", "item")
+
+    def test_query_asks_for_the_author(self):
+        """Request the author's type and login together with the issue."""
+        self.read()
+        self.assertIn("author { __typename login }", self.github.graphql.call_args.args[0])
+
+    def test_maintain_and_admin_are_allowed(self):
+        """Accept either role for the author and for the mover."""
+        for author_role in ("maintain", "admin"):
+            for mover_role in ("maintain", "admin"):
+                self.roles.update(author=author_role, mover=mover_role)
+                self.assertIs(self.read(), self.issue)
+
+    def test_other_author_roles_are_refused(self):
+        """Tell a maintainer to rewrite a report from anyone else."""
+        for role in ("write", "triage", "read", "none", "custom"):
+            self.roles["author"] = role
+            with self.assertRaisesRegex(RuntimeError, "author.*rewrite.*new issue"):
+                self.read()
+
+    def test_other_mover_roles_are_refused(self):
+        """Name the mover when only the approval fails."""
+        for role in ("write", "triage", "read", "none", "custom"):
+            self.roles["mover"] = role
+            with self.assertRaisesRegex(RuntimeError, "moved the card.*move it back"):
+                self.read()
+
+    def test_bot_and_deleted_authors_are_refused(self):
+        """Refuse an author who is not a human user, without looking up a role."""
+        for author in (dict(__typename="Bot", login="author"),
+                       dict(__typename="Organization", login="author"), None):
+            self.issue["author"] = author
+            with self.assertRaisesRegex(RuntimeError, "author"):
+                self.read()
+        self.github.request.assert_not_called()
+
+    def test_missing_collaborator_is_refused(self):
+        """Treat a 404 as no role for either person."""
+        for login, reason in (("author", "author"), ("mover", "moved the card")):
+            self.roles = dict(author="admin", mover="admin")
+            del self.roles[login]
+            with self.assertRaisesRegex(RuntimeError, reason):
+                self.read()
+
+    def test_other_lookup_errors_propagate(self):
+        """Fail closed when GitHub cannot answer."""
+        self.github.request.side_effect = HTTPError("url", 403, "denied", {}, None)
+        with self.assertRaises(HTTPError) as error:
+            self.read()
+        self.assertEqual(error.exception.code, 403)
+
+    def test_same_author_and_mover_are_looked_up_once(self):
+        """Avoid a second request for the same login."""
+        self.move["actor"]["login"] = "author"
+        self.read()
+        self.github.request.assert_called_once_with(
+            "repos/org/repo/collaborators/author/permission", None, None)
+
+    def test_login_is_quoted_in_the_path(self):
+        """Keep an unusual login inside its own path segment."""
+        self.issue["author"]["login"] = self.move["actor"]["login"] = "a/b[bot]"
+        self.roles["a%2Fb%5Bbot%5D"] = "admin"
+        self.read()
+        self.github.request.assert_called_once_with(
+            "repos/org/repo/collaborators/a%2Fb%5Bbot%5D/permission", None, None)

@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import sys
 import tomllib
+import unicodedata
 
 from contract import create_draft_contract_pull_request
 from github import GitHub
@@ -21,6 +22,11 @@ HERE = Path(__file__).resolve().parent
 HEADINGS = ("Goal", "Out of scope", 'What "done" means', "Confirmed examples")
 # The Bug form has one optional field after the required answers.
 FORM_HEADING = re.compile(r"^### (" + "|".join(map(re.escape, (*HEADINGS, "Caused by"))) + r")$", re.MULTILINE)
+
+# A definition such as "[label]: target" does not render, so it can hide text, also inside a quote or list.
+LINK_REFERENCE_DEFINITION = re.compile(r"^(?:[\s>*+-]|\d+[.)])*\[(?:\\.|[^\\\]])+\]:")
+IMAGE = re.compile(r"!\[|<(?:img|picture|svg|video)(?![\w-])", re.IGNORECASE)
+HANGUL_FILLERS = "\u115f\u1160\u3164\uffa0"
 
 
 @dataclass(frozen=True)
@@ -147,14 +153,49 @@ def advance_merged_contract(github, config, pull_number):
 
 
 def format_validated_intent(issue):
-    """Require each section shared by the Change and Bug forms exactly once."""
+    """Refuse hidden content and images, then require each shared form section exactly once."""
     body = (issue["body"] or "").replace("\r\n", "\n").replace("\r", "\n")
+    refuse_hidden_content_and_images(issue["title"], body)
     parts = FORM_HEADING.split(body)
     for heading in HEADINGS:
         answers = [text.strip() for title, text in zip(parts[1::2], parts[2::2]) if title == heading]
         if len(answers) != 1 or answers[0] in ("", "_No response_"):
             raise ValueError(f"Missing or ambiguous issue section: {heading}")
     return f"# {issue['title']}\n\n{body}\n"
+
+
+def refuse_hidden_content_and_images(title, body):
+    """Refuse hidden content or images, naming the kind and line without quoting the issue."""
+    lines = [("title", title)]
+    lines.extend((f"body line {number}", line) for number, line in enumerate(body.split("\n"), 1))
+    for location, line in lines:
+        problem = describe_hidden_content_or_image(line)
+        if problem:
+            raise ValueError(f"Issue {location} contains {problem}")
+
+
+def describe_hidden_content_or_image(line):
+    """Describe the first kind of hidden content or image in a line, or return None."""
+    if "<!--" in line:
+        return "an HTML comment. Remove it."
+    if LINK_REFERENCE_DEFINITION.match(line):
+        return "a link reference definition. Use inline links."
+    for character in line:
+        if is_invisible_or_control_character(character):
+            return f"the invisible or control character U+{ord(character):04X}. Remove it."
+    if IMAGE.search(line):
+        return "an image. Images are not supported yet, so describe it in words."
+    return None
+
+
+def is_invisible_or_control_character(character):
+    """Return whether a character is refused because a reader cannot see it."""
+    # Tab is ordinary spacing and the zero width joiner (U+200D) builds emoji.
+    if character in "\n\t\u200d":
+        return False
+    return (unicodedata.category(character) in ("Cc", "Cf", "Co")
+            or "\U000e0100" <= character <= "\U000e01ef"
+            or character in HANGUL_FILLERS)
 
 
 if __name__ == "__main__":

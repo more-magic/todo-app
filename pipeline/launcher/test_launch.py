@@ -107,3 +107,51 @@ class LauncherTests(unittest.TestCase):
         body = BODY.rsplit("An example", 1)[0] + "### Caused by\n#9"
         with self.assertRaisesRegex(ValueError, "Confirmed examples"):
             launch.format_validated_intent(dict(title="Title", body=body))
+
+    def assert_refused(self, title, body, message):
+        """Expect the whole error message, so no issue text can be part of it."""
+        with self.assertRaises(ValueError) as error:
+            launch.format_validated_intent(dict(title=title, body=body))
+        self.assertEqual(str(error.exception), message)
+
+    def test_hidden_content_and_images_in_title_and_body(self):
+        """Name the kind and line of every refused construct."""
+        comment = "an HTML comment. Remove it."
+        definition = "a link reference definition. Use inline links."
+        image = "an image. Images are not supported yet, so describe it in words."
+        cases = [("secret <!-- hidden", comment),
+                 ("[//]: # (secret)", definition),
+                 ("   [secret]: https://example.com", definition),
+                 ("> [//]: # (secret)", definition),
+                 ("- [secret]: hidden", definition),
+                 ("1. > [secret]: hidden", definition),
+                 ("    [secret]: hidden", definition),
+                 ("![secret](a.png)", image),
+                 ('<img src="secret.png">', image),
+                 ("<PICTURE>", image),
+                 ("secret <Svg/>", image),
+                 ("<video", image),
+                 ("```![secret]```", image)]
+        for code in (0x00, 0x0B, 0x1B, 0x7F, 0x85, 0x00AD, 0x200B, 0x200C, 0x202E, 0x2066, 0xFEFF,
+                     0xE000, 0xE0041, 0xE0100, 0xE01EF, 0x115F, 0x1160, 0x3164, 0xFFA0):
+            cases.append((f"secret{chr(code)}", f"the invisible or control character U+{code:04X}. Remove it."))
+        for text, problem in cases:
+            with self.subTest(text=ascii(text)):
+                self.assert_refused(text, NORMAL_BODY, f"Issue title contains {problem}")
+                self.assert_refused("Title", f"first\n{text}\nlast", f"Issue body line 2 contains {problem}")
+
+    def test_line_numbers_count_normalized_line_endings(self):
+        """Count CRLF and CR as one line break each."""
+        self.assert_refused("Title", "one\r\ntwo\rthree\r\n<!--",
+                            "Issue body line 4 contains an HTML comment. Remove it.")
+
+    def test_allowed_content(self):
+        """Accept inline links, details sections, tabs and emoji."""
+        allowed = ("[a link](https://example.com)\n"
+                   "<details>\n<summary>More</summary>\n\tindented\n</details>\n"
+                   "\U0001f469\u200d\U0001f4bb \u2764\ufe0f\n"
+                   "- [ ] A task: with a colon\n"
+                   "See [1]: not at the start of the line")
+        body = NORMAL_BODY.replace("An example", allowed, 1)
+        intent = launch.format_validated_intent(dict(title="Title \u2764\ufe0f", body=body))
+        self.assertEqual(intent, f"# Title \u2764\ufe0f\n\n{body}\n")

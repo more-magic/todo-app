@@ -74,6 +74,20 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(self.request_live_contract(), "ok")
             self.project.read_approved_issue.assert_called_once_with(7, "board", "item")
 
+    def test_hidden_content_writes_nothing_and_moves_no_card(self):
+        """Refuse an approved issue before creating a branch, a file or a card move."""
+        self.project.column = "Ready for contract"
+        self.project.files.clear()
+        self.project.issue["body"] = BODY + "<!-- hidden -->"
+        self.project.read_card = lambda number: (self.project.column, {"id": "board"}, "item")
+        self.project.read_approved_issue = Mock(return_value=self.project.issue)
+        with patch("launch.create_draft_contract_pull_request") as publish:
+            with self.assertRaisesRegex(ValueError, "HTML comment"):
+                self.request_live_contract()
+            publish.assert_not_called()
+        self.assertEqual(self.project.column, "Ready for contract")
+        self.assertFalse(self.project.files)
+
     def test_only_matching_intent_reaches_author(self):
         """Reject unauthorized requests, stale cards and changed or missing snapshots."""
         with patch("launch.create_draft_contract_pull_request") as publish:
