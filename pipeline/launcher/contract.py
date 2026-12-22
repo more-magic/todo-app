@@ -1,0 +1,107 @@
+"""Run a read-only contract author and publish only reviewed file types on a fresh branch."""
+
+import ast
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+CONTRACT_AUTHOR_SCRIPT = ROOT / "pipeline/sandbox/contract_author.sh"
+CREDENTIALS = ("DOCKER_USERNAME", "DOCKER_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
+
+
+def parse_and_validate_contract_response(raw):
+    """Validate Claude's response without executing any generated code."""
+    try:
+        if len(raw) > 256_000:
+            raise ValueError
+        response = json.loads(raw)
+        if response["is_error"] or response["subtype"] != "success":
+            raise ValueError
+        files = json.loads(response["result"])
+        if set(files) != {"criteria", "tests"}:
+            raise ValueError
+        if not all(isinstance(value, str) and value.strip() for value in files.values()):
+            raise ValueError
+        tree = ast.parse(files["tests"])
+        if not any(isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+                   for node in ast.walk(tree)):
+            raise ValueError
+    except (KeyError, ValueError, TypeError, SyntaxError, RecursionError):
+        raise RuntimeError("Claude returned no valid contract and unittest module") from None
+    return files["criteria"], files["tests"]
+
+
+def run_contract_author(workspace, intent, settings):
+    """Give the sandbox a credential-free checkout, role and frozen issue text."""
+    env = {key: os.environ[key] for key in ("HOME", "PATH", *CREDENTIALS)}
+    subprocess.run(["git", "checkout-index", "--all", f"--prefix={workspace}/"],
+                   cwd=ROOT, check=True, env={"PATH": env["PATH"]})
+    inputs = workspace / ".contract-input"
+    inputs.mkdir()
+    (inputs / "intent.md").write_text(intent)
+    (inputs / "role.md").write_bytes((ROOT / "pipeline/roles/contract_author.md").read_bytes())
+    # Never stream model output or the transcript to the public Actions log.
+    result = subprocess.run(["bash", str(CONTRACT_AUTHOR_SCRIPT), str(workspace), settings["model"]],
+                            env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            timeout=settings["timeout_seconds"], check=True)
+    return parse_and_validate_contract_response(result.stdout)
+
+
+def scan_contract_files_for_secrets(files, directory):
+    """Block publication if Gitleaks reports a secret or fails to complete."""
+    directory.mkdir()
+    for path, content in files.items():
+        (directory / Path(path).name).write_text(content)
+    rules = ROOT / "pipeline/checks/gitleaks.toml"
+    subprocess.run(["docker", "run", "--rm", "--network=none",
+                    "-v", f"{directory}:/out:ro", "-v", f"{rules}:/rules.toml:ro",
+                    "zricethezav/gitleaks:v8.24.3", "dir", "/out", "--config=/rules.toml",
+                    "--redact", "--no-banner"], env={"PATH": os.environ["PATH"]},
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+
+
+def publish_contract_branch(github, branch, number, base, files):
+    """Publish all contract files in one commit without updating an existing ref."""
+    parent = github.repo(f"git/commits/{base}")
+    entries = [dict(path=path, mode="100644", type="blob", content=text) for path, text in files.items()]
+    tree = github.repo("git/trees", dict(base_tree=parent["tree"]["sha"], tree=entries))
+    commit = github.repo("git/commits", dict(message=f"Propose acceptance contract for #{number}",
+                                             tree=tree["sha"], parents=[base]))
+    github.repo("git/refs", dict(ref=f"refs/heads/{branch}", sha=commit["sha"]))
+
+
+def create_draft_contract_pull_request(github, number, intent, settings):
+    """Create a draft from a saved contract branch or run the author and publish a new one."""
+    branch = f"agent/contract-{number}"
+    if github.find_pull(branch):
+        return "Contract pull request already exists"
+    intent_path = f"changes/{number}/intent.md"
+    criteria_path = f"contract/{number}/criteria.md"
+    tests_path = f"contract/{number}/test_acceptance.py"
+    saved = github.read_file(branch, intent_path)
+    if saved is not None:
+        if saved != intent or not all(github.read_file(branch, path) for path in (criteria_path, tests_path)):
+            raise RuntimeError("Existing contract branch needs maintainer review")
+    else:
+        missing = [key for key in CREDENTIALS if not os.environ.get(key)]
+        if missing:
+            raise RuntimeError("Missing writer environment settings: " + ", ".join(missing))
+        base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
+                                       env={"PATH": os.environ["PATH"]}).strip()
+        with tempfile.TemporaryDirectory() as folder:
+            workspace = Path(folder) / "workspace"
+            workspace.mkdir()
+            criteria, tests = run_contract_author(workspace, intent, settings)
+            files = {intent_path: intent, criteria_path: criteria, tests_path: tests}
+            scan_contract_files_for_secrets(files, Path(folder) / "publication")
+            if github.read_card(number)[0] != "Contract":
+                raise RuntimeError("Card moved while the contract author was running")
+            publish_contract_branch(github, branch, number, base, files)
+    pull = github.repo("pulls", dict(head=branch, base="main", draft=True,
+                                    title=f"Review the acceptance contract for #{number}",
+                                    body=f"Part of #{number}\n\nReview the criteria, assumptions and proposed "
+                                         "tests together. The launcher has not executed the generated tests."))
+    return f"Opened contract draft #{pull['number']}"

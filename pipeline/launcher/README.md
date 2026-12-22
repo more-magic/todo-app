@@ -1,6 +1,6 @@
-# Rehearse the supervised launcher
+# Supervised launcher
 
-This draft exercises a real board move, branch and draft pull request with a local
+The default rehearsal exercises a real board move, branch and draft pull request with a local
 stand-in for the contract author or planner. It uses no model or Docker image.
 The output is a receipt for the rehearsal. **Close the demo PR without merging.**
 The merge transition is tested with an in-memory project.
@@ -38,7 +38,8 @@ Docker Sandbox.
 4. Check the card moved to **Contract** or **Coding**, the draft belongs to the
    writer, and its branch contains the original intent and a rehearsal receipt.
    Dispatch again to verify there is still only one draft. Close the draft,
-   delete the disposable branch and close the test issue when finished.
+   keep the rehearsal branch and open issue for live authoring, or delete the
+   branch and close the issue if this was only a rehearsal.
 
 A board move alone can wake the workflow only when GitHub syncs the column
 to a matching issue status. This repo currently lacks both matching statuses.
@@ -80,21 +81,41 @@ planner rehearsal. Keep this transition in the local tests during rehearsal.
   trivial change. The rehearsal accepts a directly queued test issue.
 - Decide how to wake delayed retries without keeping a runner occupied.
 
-## Before running a model
+## Author a real contract
 
-The subprocess wrapper is **not a sandbox**. It runs only the checked-in
-simulator. Do not substitute an agent command. A real run needs a fresh Docker
-Sandbox, the subscription mixin, locked inputs, scanning before publication,
-and separate credentials for publishing. The simulation discards command
-output. A live harness needs a private output file and a scan before sharing
-any transcript. The current snapshot commit and
-failure files are rehearsal bookkeeping, not the final implementation PR layout.
+The manual workflow defaults to `rehearsal`. Selecting a live role invokes
+`python3 pipeline/launcher/launch.py run --role contract_author --issue 13`
+for issue 13. Only roles configured with `live = true` and a supported handler
+can run. The planner is rehearsal-only. The handler checks the current column
+before using its fixed role file and sandbox script.
 
-The role files in `pipeline/roles/` are placeholders. The simulator only
-checks that each file is nonempty. Project model choices live in
-`pipeline.toml`. Implementation waits for a judge decision on the plan commit.
-A future advisory reviewer should run in a fresh session after checks pass,
-read the exact commit and project guidelines, and return findings for the judge
-to publish. Neither implementation nor reviewer runs are enabled in this draft.
+For the first trial use a public repository and a disposable Ubuntu runner
+with KVM. The sandbox policy allows outbound GET requests, so do not use
+this configuration on private code. The writer environment must allow only
+main and the launcher must have its own federation policy.
 
-Run locally with `python3 -m unittest discover pipeline/launcher`.
+In the **writer** environment set the variable `DOCKER_USERNAME` and the
+secrets `DOCKER_TOKEN` (Docker personal access token for sandbox login)
+and `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`). A secret in
+the review environment is unavailable to this workflow.
+
+1. Complete the contract rehearsal above. Close the simulation PR without
+   merging it and retain the branch, label and issue in **Contract**.
+2. Run **supervised launcher** manually on main, supply the issue number
+   and choose **contract_author** under **Role**. This opt-in uses subscription capacity.
+   The launcher compares the issue to the rehearsal snapshot.
+3. Look for a draft on `agent/contract-<issue>`. Review the frozen intent,
+   criteria, assumptions and proposed Python tests. The host checks syntax,
+   scans for secrets and publishes fixed paths. It never runs generated tests.
+   No automatic implementation starts when the real contract merges.
+
+The sandbox receives a disposable copy of tracked files without Git metadata.
+Claude Code uses read-only tools. The kit supplies a placeholder in the VM,
+and the sandbox proxy supplies the subscription token. Only the writer on
+the host publishes. The real run uses the model and timeout under
+`[roles.contract_author]`. It makes one attempt per manual dispatch. Repeating after
+publication reuses the saved branch. Repeating before publication can spend
+another model call. No transcript is uploaded.
+
+Run local tests with `python3 -m unittest discover pipeline/launcher`.
+The sandbox driver test substitutes a local command for Docker Sandbox.

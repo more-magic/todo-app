@@ -2,8 +2,8 @@
 
 The workflow checks out the pipeline and passes a scenario. The launcher checks
 the live issue and board, prepares the role's workspace and publishes a draft PR.
-This rehearsal runs a local simulator. A live agent will need a code checkout
-inside Docker Sandbox, with the writer credentials kept on the runner.
+Rehearsals use a simulator. Only a manual contract request starts Claude Code
+inside Docker Sandbox. The writer credentials stay on the runner.
 """
 
 import argparse
@@ -19,6 +19,7 @@ import tempfile
 import time
 import tomllib
 
+from contract import create_draft_contract_pull_request
 from github import GitHub
 
 HERE = Path(__file__).resolve().parent
@@ -63,6 +64,9 @@ def parse_arguments(arguments):
     merged.add_argument("--pr", required=True, type=int)
     resume = scenarios.add_parser("resume", help="Manually start or resume an issue")
     resume.add_argument("--issue", required=True, type=int)
+    live = scenarios.add_parser("run", help="Run a configured live role on a rehearsed issue")
+    live.add_argument("--role", required=True)
+    live.add_argument("--issue", required=True, type=int)
     args = parser.parse_args(arguments)
     number = args.pr if args.scenario == "contract-merged" else args.issue
     if number < 1:
@@ -76,9 +80,44 @@ def run_scenario(github, config, args, actor):
         return advance_merged_contract(github, config, args.pr)
     if actor != config["launcher"]["maintainer"]:
         return "Only the maintainer can start or resume work"
+    if args.scenario == "run":
+        return run_live_role(github, config, args.issue, args.role)
     if args.scenario == "start":
         return run_issue_stage(github, config, args.issue, expected_column=args.expected_column)
     return run_issue_stage(github, config, args.issue, allow_resume=True)
+
+
+def validate_live_role(config, role):
+    """Reject unknown, disabled or unsupported roles before reading any role files."""
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", role) or role not in config["roles"]:
+        raise ValueError("Unknown role. Choose a role defined in pipeline.toml.")
+    settings = config["roles"][role]
+    if settings.get("live") is not True:
+        raise ValueError(f"Role {role} is disabled for live runs")
+    if role != CONTRACT.role:
+        raise ValueError(f"No live handler for role {role}")
+    model = settings.get("model")
+    timeout = settings.get("timeout_seconds")
+    if not isinstance(model, str) or not model.strip() or model == "simulation":
+        raise ValueError(f"Expected a live model for role {role}")
+    if type(timeout) is not int or timeout <= 0:
+        raise ValueError(f"Expected a positive timeout_seconds for role {role}")
+    return settings
+
+
+def run_live_role(github, config, number, role):
+    """Verify the role's stage and frozen intent before starting the contract author."""
+    settings = validate_live_role(config, role)
+    issue = read_eligible_issue(github, number, config["launcher"])
+    if not issue or github.read_card(number)[0] != CONTRACT.active:
+        raise RuntimeError("Expected a labeled maintainer issue in Contract")
+    intent = format_validated_intent(issue)
+    snapshot = github.read_file(CONTRACT.branch_name(number), f"changes/{number}/intent.md")
+    if snapshot is None:
+        raise RuntimeError("Run the contract rehearsal first to freeze the issue")
+    if snapshot != intent:
+        raise RuntimeError("Issue changed since rehearsal. Review the frozen intent.")
+    return create_draft_contract_pull_request(github, number, intent, settings)
 
 
 def read_eligible_issue(github, number, settings):
@@ -146,8 +185,8 @@ def run_stage(github, config, issue, column, stage):
     branch = stage.branch_name(number)
     folder = f"changes/{number}"
     result_path = f"{folder}/{stage.role}-demo.md"
-    if config["roles"][stage.role]["model"] != "simulation":
-        raise RuntimeError("Real agents require the sandbox")
+    if stage.role not in config["roles"]:
+        raise RuntimeError("Rehearsal role missing from pipeline.toml")
     if github.find_pull(branch):
         return "Pull request already exists"
 

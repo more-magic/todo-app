@@ -1,0 +1,151 @@
+"""Exercise the manual contract path without a subscription or network."""
+
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import contract
+import launch
+from test_launch import Project, BODY
+
+TESTS = "import unittest\nclass Check(unittest.TestCase):\n    def test_document(self): self.fail()"
+RESULT = json.dumps(dict(subtype="success", is_error=False,
+                         result=json.dumps(dict(criteria="A criterion", tests=TESTS))))
+ENV = dict(DOCKER_TOKEN="test", DOCKER_USERNAME="test", CLAUDE_CODE_OAUTH_TOKEN="test")
+
+
+class ContractTests(unittest.TestCase):
+    def setUp(self):
+        """Create a labeled issue with a frozen contract rehearsal."""
+        self.settings = dict(maintainer="owner", label="demo")
+        self.author = dict(live=True, model="sonnet", timeout_seconds=30)
+        self.config = dict(launcher=self.settings, roles=dict(contract_author=self.author, planner=dict(live=False)))
+        self.project = Project(self.settings)
+        self.project.column = "Contract"
+        self.intent = launch.format_validated_intent(self.project.issue)
+        self.project.files[launch.CONTRACT.branch_name(7)] = {"changes/7/intent.md": self.intent}
+
+    def request_live_contract(self, actor="owner"):
+        """Request the manual author scenario."""
+        args = launch.parse_arguments(["run", "--role", "contract_author", "--issue", "7"])
+        return launch.run_scenario(self.project, self.config, args, actor)
+
+    def test_reject_invalid_roles_before_accessing_github(self):
+        """Refuse typos, unsafe names, disabled roles and roles without handlers."""
+        self.config["roles"]["../contract_author"] = self.author
+        self.config["roles"]["reviewer"] = self.author
+        for role, reason in (("typo", "Unknown"), ("../contract_author", "Unknown"),
+                             ("planner", "disabled"), ("reviewer", "No live handler")):
+            args = launch.parse_arguments(["run", "--role", role, "--issue", "7"])
+            with patch.object(self.project, "repo") as api, self.assertRaisesRegex(ValueError, reason):
+                launch.run_scenario(self.project, self.config, args, "owner")
+            api.assert_not_called()
+
+    def test_validate_live_settings(self):
+        """Reject ambiguous enablement, missing models and invalid timeouts."""
+        for overrides in (dict(live="true"), dict(model=""), dict(model="simulation"),
+                          dict(timeout_seconds=0), dict(timeout_seconds=True)):
+            with patch.dict(self.author, overrides), self.assertRaises(ValueError):
+                self.request_live_contract()
+
+    def test_use_selected_role_settings(self):
+        """Pass the selected model and timeout to the live handler."""
+        with patch("launch.create_draft_contract_pull_request") as publish:
+            self.request_live_contract()
+            publish.assert_called_once_with(self.project, 7, self.intent, self.author)
+
+    def test_only_matching_intent_reaches_author(self):
+        """Reject unauthorized requests, stale cards and changed or missing snapshots."""
+        with patch("launch.create_draft_contract_pull_request") as publish:
+            self.request_live_contract("other")
+            self.project.column = "Coding"
+            with self.assertRaisesRegex(RuntimeError, "Contract"):
+                self.request_live_contract()
+            self.project.column = "Contract"
+            self.project.issue["body"] = BODY + "edited"
+            with self.assertRaisesRegex(RuntimeError, "changed"):
+                self.request_live_contract()
+            self.project.files.clear()
+            with self.assertRaisesRegex(RuntimeError, "rehearsal"):
+                self.request_live_contract()
+            publish.assert_not_called()
+
+    def test_missing_credentials(self):
+        """Stop before starting a sandbox when credentials are missing."""
+        with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(RuntimeError, "DOCKER_TOKEN"):
+            self.request_live_contract()
+
+    def test_reject_invalid_contracts(self):
+        """Refuse model errors, extra output paths, syntax errors and absent tests."""
+        for data in (dict(criteria="a", tests="pass"), dict(criteria="a", tests="def test_x("),
+                     dict(criteria="a", tests=TESTS, extra="x"), dict(criteria="", tests=TESTS)):
+            raw = json.dumps(dict(subtype="success", is_error=False, result=json.dumps(data)))
+            with self.assertRaises(RuntimeError):
+                contract.parse_and_validate_contract_response(raw)
+        for raw in ("", "{}", RESULT.replace("false", "true")):
+            with self.assertRaises(RuntimeError):
+                contract.parse_and_validate_contract_response(raw)
+
+    def test_simulated_sandbox_process(self):
+        """Run the actual driver against a fake sbx command and a disposable checkout."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            home = root / "home"
+            home.mkdir()
+            workspace = root / "workspace"
+            workspace.mkdir()
+            sbx = root / "sbx"
+            sbx.write_text("""#!/bin/bash
+set -eu
+test -z "${GH_TOKEN:-}"
+test -z "${CLAUDE_CODE_OAUTH_TOKEN:-}"
+if [[ $1 == login ]]; then
+    test "$(cat)" = test
+fi
+if [[ $1 == exec && $2 == -w ]]; then
+    test -s "$3/.contract-input/role.md"
+    test -s "$3/.contract-input/intent.md"
+    test -f "$3/docs/vision.md"
+    test ! -e "$3/.git"
+    cat "$HOME/response"
+fi
+""")
+            sbx.chmod(0o700)
+            (home / "response").write_text(RESULT)
+            env = dict(ENV, PATH=f"{root}:{os.environ['PATH']}", GH_TOKEN="never-forward", HOME=str(home))
+            with patch.dict(os.environ, env):
+                result = contract.run_contract_author(workspace, self.intent, self.author)
+            self.assertEqual(result, ("A criterion", TESTS))
+
+    def test_scan_failure_blocks_publication(self):
+        """Do not publish if the scanner fails."""
+        with patch.dict(os.environ, ENV), patch("contract.run_contract_author", return_value=("A", TESTS)), \
+                patch("contract.scan_contract_files_for_secrets", side_effect=RuntimeError("scan failed")), \
+                patch("contract.publish_contract_branch") as publish:
+            with self.assertRaisesRegex(RuntimeError, "scan failed"):
+                self.request_live_contract()
+            publish.assert_not_called()
+
+    def test_publish_and_resume(self):
+        """Publish the three fixed paths and reuse the branch after a failed PR request."""
+        github = Mock()
+        github.find_pull.return_value = None
+        github.read_card.return_value = ("Contract", {}, "item")
+        github.read_file.return_value = None
+        github.repo.side_effect = [{"tree": {"sha": "base"}}, {"sha": "tree"}, {"sha": "commit"},
+                                  {}, TimeoutError(), {"number": 8}]
+        with patch.dict(os.environ, ENV), patch("contract.run_contract_author", return_value=("A", TESTS)) as run, \
+                patch("contract.scan_contract_files_for_secrets") as scan:
+            with self.assertRaises(TimeoutError):
+                contract.create_draft_contract_pull_request(github, 7, self.intent, {})
+            files = github.repo.call_args_list[1].args[1]["tree"]
+            self.assertEqual({entry["path"] for entry in files},
+                             {"changes/7/intent.md", "contract/7/criteria.md", "contract/7/test_acceptance.py"})
+            github.read_file.side_effect = [self.intent, "A", TESTS]
+            contract.create_draft_contract_pull_request(github, 7, self.intent, {})
+            self.assertTrue(github.repo.call_args.args[1]["draft"])
+            scan.assert_called_once()
+            run.assert_called_once()

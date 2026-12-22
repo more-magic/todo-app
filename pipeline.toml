@@ -23,9 +23,11 @@ timeout_seconds = 60
 retries = 1
 retry_delay_seconds = 300
 
-# No model credentials are needed. Real agents require the sandbox first.
+# Only an explicit manual run can use a live role. Rehearsals always simulate.
 [roles.contract_author]
-model = "simulation"
+live = true
+model = "sonnet"
+timeout_seconds = 900
 
 [roles.planner]
-model = "simulation"
+live = false
