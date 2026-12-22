@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -88,6 +89,17 @@ class ContractTests(unittest.TestCase):
         for raw in ("", "{}", RESULT.replace("false", "true")):
             with self.assertRaises(RuntimeError):
                 contract.parse_and_validate_contract_response(raw)
+
+    def test_driver_failure_with_inherited_stdout(self):
+        """Report a failed driver even when a background process keeps stdout open."""
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, ENV):
+            workspace = Path(folder)
+            driver = workspace / "fail.sh"
+            driver.write_text("sleep 5 &\nexit 23\n")
+            with patch.object(contract, "CONTRACT_AUTHOR_SCRIPT", driver):
+                with self.assertRaises(subprocess.CalledProcessError) as failure:
+                    contract.run_contract_author(workspace, self.intent, dict(model="test", timeout_seconds=2))
+                self.assertEqual(failure.exception.returncode, 23)
 
     def test_simulated_sandbox_process(self):
         """Run the actual driver against a fake sbx command and a disposable checkout."""
