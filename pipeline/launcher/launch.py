@@ -41,6 +41,7 @@ class Stage:
 CONTRACT = Stage("Ready for contract", "Contract", "contract_author")
 # Stages with a working role, in the order in which waiting cards are taken.
 STAGES = (CONTRACT,)
+BACKLOG = "Backlog"
 DONE = "Done"
 
 
@@ -63,6 +64,8 @@ def parse_arguments(arguments):
     scenarios = parser.add_subparsers(dest="scenario", required=True)
     merged = scenarios.add_parser("contract-merged", help="Advance a merged contract to planning")
     merged.add_argument("--pr", required=True, type=int)
+    opened = scenarios.add_parser("issue-opened", help="Put a new issue into the backlog")
+    opened.add_argument("--issue", required=True, type=int)
     closed = scenarios.add_parser("issue-closed", help="Move a closed issue to Done")
     closed.add_argument("--issue", required=True, type=int)
     choose = scenarios.add_parser("select", help="Choose the next card and write it to the step output")
@@ -81,6 +84,8 @@ def run_scenario(github, config, args, actor):
     """Handle one step of the workflow and describe its result."""
     if args.scenario == "contract-merged":
         return advance_merged_contract(github, config, args.pr)
+    if args.scenario == "issue-opened":
+        return put_new_issue_into_backlog(github, args.issue)
     if args.scenario == "issue-closed":
         return move_closed_issue_to_done(github, args.issue)
     if args.scenario == "select":
@@ -126,6 +131,19 @@ def select_next_card(github, config, moved=None):
         if selected:
             return selected
     return None
+
+
+def put_new_issue_into_backlog(github, number):
+    """Give a new issue its first stage, unless someone was faster."""
+    if github.repo(f"issues/{number}")["state"] != "open":
+        return "Issue was closed"
+    if github.read_stage(number) is not None:
+        return "Issue already has a stage"
+    github.move_card(number, None, BACKLOG)
+    # If the issue was closed just before this move, the run for the closing found no stage to change.
+    if github.repo(f"issues/{number}")["state"] != "open":
+        return move_closed_issue_to_done(github, number)
+    return BACKLOG
 
 
 def move_closed_issue_to_done(github, number):
