@@ -103,14 +103,15 @@ def read_record(path: Path) -> Record:
             sections.append(section.group(1))
         elif not sections:
             note_lines.append(line)
-    return Record(path, number, title, fields["status"], decided_on, superseded_by,
-                  "\n".join(note_lines).strip(), tuple(sections))
+    return Record(
+        path, number, title, fields["status"], decided_on, superseded_by, "\n".join(note_lines).strip(), tuple(sections)
+    )
 
 
 def find_empty_sections(text: str) -> list[str]:
     """Return the names of '## ' sections that have no content."""
     parts = re.split(r"^## (.*)$", text, flags=re.MULTILINE)
-    return [name for name, content in zip(parts[1::2], parts[2::2]) if not content.strip()]
+    return [name for name, content in zip(parts[1::2], parts[2::2], strict=True) if not content.strip()]
 
 
 def read_all_records(directory: Path) -> tuple[list[Record], list[str]]:
@@ -142,8 +143,9 @@ def check_records(records: list[Record]) -> list[str]:
     by_number: dict[int, Record] = {}
     for record in records:
         if record.number in by_number:
-            problems.append(f"{record.path.name}: number {record.number} is also used by "
-                            f"{by_number[record.number].path.name}")
+            problems.append(
+                f"{record.path.name}: number {record.number} is also used by {by_number[record.number].path.name}"
+            )
         by_number.setdefault(record.number, record)
     for record in records:
         name = record.path.name
@@ -202,7 +204,7 @@ def replace_list_in_index(index_text: str, records: list[Record]) -> str:
     lines = index_text.splitlines()
     if lines.count(INDEX_START) != 1:
         raise RecordError(f"{INDEX_NAME}: expected exactly one index marker")
-    prefix = "\n".join(lines[:lines.index(INDEX_START) + 1])
+    prefix = "\n".join(lines[: lines.index(INDEX_START) + 1])
     return prefix + "\n\n" + render_list(records) + "\n"
 
 
@@ -248,8 +250,10 @@ def find_numbers_taken_on_base(directory: Path, records: list[Record], base: str
         if number not in current:
             problems.append(f"{name}: published record missing from this branch (base {base})")
         elif current[number] != name:
-            problems.append(f"{current[number]}: number {number} is used on {base} by {name}. "
-                            "Keep the published record and change only the unmerged number.")
+            problems.append(
+                f"{current[number]}: number {number} is used on {base} by {name}. "
+                "Keep the published record and change only the unmerged number."
+            )
     return problems
 
 
@@ -288,7 +292,9 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("index", help="rewrite the list of records in the index")
     check = commands.add_parser("check", help="check the records and the list")
-    check.add_argument("--base", help=f"ref whose record numbers must stay unique (default: {DEFAULT_BASE} if it exists)")
+    check.add_argument(
+        "--base", help=f"ref whose record numbers must stay unique (default: {DEFAULT_BASE} if it exists)"
+    )
     args = parser.parse_args(argv)
     if args.command == "index":
         return write_index(args.dir)

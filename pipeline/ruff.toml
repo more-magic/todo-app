@@ -1,0 +1,28 @@
+# Ruff settings for the pipeline's own scripts. They run on the Python that GitHub's
+# Ubuntu 24.04 runners include, with the standard library only, so they need no setup.
+target-version = "py312"
+line-length = 120
+
+[lint]
+select = [
+  "ASYNC", # blocking calls in async code
+  "B",     # likely bugs
+  "D1",    # missing docstrings
+  "E",     # style errors
+  "F",     # unused or undefined names
+  "I",     # import order
+  "S",     # security
+  "UP",    # outdated syntax
+]
+ignore = [
+  "UP031", # GraphQL queries are full of braces, so % reads better than an f-string
+  "S603", # the scripts start fixed commands as lists, never through a shell
+  "S607", # the runner's PATH decides where git, gh and sbx are
+]
+
+[lint.per-file-ignores]
+"test_*.py" = [
+  "D1",   # test names say what they check
+  "S101", # assert
+  "S106", # made-up tokens
+]

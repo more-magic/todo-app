@@ -20,16 +20,21 @@ class CardTests(unittest.TestCase):
 
     def card(self, stage):
         """Return an issue response containing an unrelated field first."""
-        values = [{}, dict(name="High", field=dict(id="other", name="Priority", options=[])),
-                  dict(name=stage, field=FIELD)]
+        values = [
+            {},
+            dict(name="High", field=dict(id="other", name="Priority", options=[])),
+            dict(name=stage, field=FIELD),
+        ]
         return dict(data=dict(repository=dict(issue=dict(id="issue", issueFieldValues=dict(nodes=values)))))
 
     def test_move_sets_the_stage_field(self):
         """Use the issue, field and option IDs and then verify the resulting stage."""
         self.github.request.side_effect = [self.card("Ready for coding"), dict(data={}), self.card("Coding")]
         self.github.move_card(7, "Ready for coding", "Coding")
-        self.assertEqual(self.github.request.call_args_list[1].args[1]["variables"],
-                         dict(issue="issue", field="field", option="option"))
+        self.assertEqual(
+            self.github.request.call_args_list[1].args[1]["variables"],
+            dict(issue="issue", field="field", option="option"),
+        )
 
     def test_changed_card_is_not_moved(self):
         """Stop when a card was withdrawn while a job waited."""
@@ -53,8 +58,9 @@ class CardTests(unittest.TestCase):
 
     def test_issue_without_a_stage(self):
         """Report no stage and never write one."""
-        self.github.request.return_value = dict(data=dict(repository=dict(issue=dict(
-            id="issue", issueFieldValues=dict(nodes=[])))))
+        self.github.request.return_value = dict(
+            data=dict(repository=dict(issue=dict(id="issue", issueFieldValues=dict(nodes=[]))))
+        )
         self.assertIsNone(self.github.read_stage(7))
         with self.assertRaisesRegex(RuntimeError, "changed"):
             self.github.move_card(7, None, "Coding")
@@ -83,8 +89,9 @@ class QueueTests(unittest.TestCase):
 
     def item(self, number, blockers=(), **changes):
         """Return one board item holding an issue."""
-        issue = dict(number=number, state="OPEN", repository=dict(nameWithOwner="org/repo"),
-                     blockedBy=dict(nodes=list(blockers)))
+        issue = dict(
+            number=number, state="OPEN", repository=dict(nameWithOwner="org/repo"), blockedBy=dict(nodes=list(blockers))
+        )
         return dict(fieldValueByName=dict(issueFieldValue=dict(name=READY)), content={**issue, **changes})
 
     def page(self, items, cursor=None):
@@ -94,19 +101,39 @@ class QueueTests(unittest.TestCase):
 
     def test_order_and_filter_across_pages(self):
         """Keep the board order and leave out pull requests, closed issues and other repositories."""
-        self.github.graphql = Mock(side_effect=[
-            self.page([self.item(9), dict(fieldValueByName=None, content={}), dict(fieldValueByName=None, content=None),
-                       self.item(8, state="CLOSED")], "next"),
-            self.page([self.item(7, repository=dict(nameWithOwner="org/other")), {**self.item(3), "fieldValueByName": None}]),
-        ])
-        self.assertEqual(self.github.read_queue(), [dict(number=9, stage=READY, blockers=[]),
-                                                    dict(number=3, stage=None, blockers=[])])
+        self.github.graphql = Mock(
+            side_effect=[
+                self.page(
+                    [
+                        self.item(9),
+                        dict(fieldValueByName=None, content={}),
+                        dict(fieldValueByName=None, content=None),
+                        self.item(8, state="CLOSED"),
+                    ],
+                    "next",
+                ),
+                self.page(
+                    [
+                        self.item(7, repository=dict(nameWithOwner="org/other")),
+                        {**self.item(3), "fieldValueByName": None},
+                    ]
+                ),
+            ]
+        )
+        self.assertEqual(
+            self.github.read_queue(),
+            [dict(number=9, stage=READY, blockers=[]), dict(number=3, stage=None, blockers=[])],
+        )
         self.assertEqual([request.args[1]["after"] for request in self.github.graphql.call_args_list], [None, "next"])
 
     def test_only_completed_blockers_are_finished(self):
         """Keep waiting for open, abandoned and unreadable blockers."""
-        blockers = [dict(number=1, state="CLOSED", stateReason="COMPLETED"), dict(number=2, state="OPEN", stateReason=None),
-                    dict(number=4, state="CLOSED", stateReason="NOT_PLANNED"), None]
+        blockers = [
+            dict(number=1, state="CLOSED", stateReason="COMPLETED"),
+            dict(number=2, state="OPEN", stateReason=None),
+            dict(number=4, state="CLOSED", stateReason="NOT_PLANNED"),
+            None,
+        ]
         self.github.graphql = Mock(return_value=self.page([self.item(9, blockers)]))
         unfinished = self.github.read_queue()[0]["blockers"]
         self.assertEqual(len(unfinished), 3)
@@ -150,20 +177,26 @@ class RestTests(unittest.TestCase):
         self.github.create_file("work", "file", "hello", "add file")
         self.github.request.assert_called_once_with(
             "repos/org/repo/contents/file",
-            dict(branch="work", message="add file", content="aGVsbG8="), "PUT",
+            dict(branch="work", message="add file", content="aGVsbG8="),
+            "PUT",
         )
 
     def test_start_branch_creates_from_main_when_missing(self):
         """Create a missing branch from the current main SHA."""
         self.github.request.side_effect = [
-            HTTPError("url", 404, "missing", {}, None), {"object": {"sha": "abc"}}, {},
+            HTTPError("url", 404, "missing", {}, None),
+            {"object": {"sha": "abc"}},
+            {},
         ]
         self.github.start_branch("work")
-        self.assertEqual(self.github.request.call_args_list, [
-            call("repos/org/repo/git/ref/heads/work", None, None),
-            call("repos/org/repo/git/ref/heads/main", None, None),
-            call("repos/org/repo/git/refs", {"ref": "refs/heads/work", "sha": "abc"}, None),
-        ])
+        self.assertEqual(
+            self.github.request.call_args_list,
+            [
+                call("repos/org/repo/git/ref/heads/work", None, None),
+                call("repos/org/repo/git/ref/heads/main", None, None),
+                call("repos/org/repo/git/refs", {"ref": "refs/heads/work", "sha": "abc"}, None),
+            ],
+        )
 
     def test_start_branch_reuses_existing_and_propagates_errors(self):
         """Reuse an existing branch and propagate non-404 failures."""
@@ -183,8 +216,9 @@ class RestTests(unittest.TestCase):
         self.assertEqual(self.github.find_pull("work"), closed)
         with self.assertRaisesRegex(RuntimeError, "Multiple pull"):
             self.github.find_pull("work")
-        self.assertEqual(self.github.request.call_args.args[0],
-                         "repos/org/repo/pulls?state=all&head=org%3Awork&base=main")
+        self.assertEqual(
+            self.github.request.call_args.args[0], "repos/org/repo/pulls?state=all&head=org%3Awork&base=main"
+        )
 
 
 class MaintainerTests(unittest.TestCase):
@@ -193,12 +227,21 @@ class MaintainerTests(unittest.TestCase):
     def setUp(self):
         """Prepare an approved issue with a separate author and mover."""
         self.github = GitHub("org/repo", "unused", 2, "Stage")
-        self.move = dict(__typename="IssueFieldChangedEvent", issueField=dict(id="field"), stage=READY,
-                         createdAt="2026-01-01T10:00:01Z", actor=dict(__typename="User", login="mover"))
+        self.move = dict(
+            __typename="IssueFieldChangedEvent",
+            issueField=dict(id="field"),
+            stage=READY,
+            createdAt="2026-01-01T10:00:01Z",
+            actor=dict(__typename="User", login="mover"),
+        )
         self.events = [self.move]
-        self.issue = dict(state="OPEN", lastEditedAt=None, createdAt="2026-01-01T09:00:00Z",
-                          author=dict(__typename="User", login="author"),
-                          timelineItems=dict(nodes=self.events))
+        self.issue = dict(
+            state="OPEN",
+            lastEditedAt=None,
+            createdAt="2026-01-01T09:00:00Z",
+            author=dict(__typename="User", login="author"),
+            timelineItems=dict(nodes=self.events),
+        )
         self.github.read_card = Mock(return_value=(READY, "issue", FIELD))
         self.github.graphql = Mock(return_value=dict(repository=dict(issue=self.issue)))
         self.roles = dict(author="maintain", mover="admin")
@@ -243,8 +286,7 @@ class MaintainerTests(unittest.TestCase):
 
     def test_bot_and_deleted_authors_are_refused(self):
         """Refuse an author who is not a human user, without looking up a role."""
-        for author in (dict(__typename="Bot", login="author"),
-                       dict(__typename="Organization", login="author"), None):
+        for author in (dict(__typename="Bot", login="author"), dict(__typename="Organization", login="author"), None):
             self.issue["author"] = author
             with self.assertRaisesRegex(RuntimeError, "author"):
                 self.read()
@@ -269,8 +311,7 @@ class MaintainerTests(unittest.TestCase):
         """Avoid a second request for the same login."""
         self.move["actor"]["login"] = "author"
         self.read()
-        self.github.request.assert_called_once_with(
-            "repos/org/repo/collaborators/author/permission", None, None)
+        self.github.request.assert_called_once_with("repos/org/repo/collaborators/author/permission", None, None)
 
     def test_login_is_quoted_in_the_path(self):
         """Keep an unusual login inside its own path segment."""
@@ -278,17 +319,27 @@ class MaintainerTests(unittest.TestCase):
         self.roles["a%2Fb%5Bbot%5D"] = "admin"
         self.read()
         self.github.request.assert_called_once_with(
-            "repos/org/repo/collaborators/a%2Fb%5Bbot%5D/permission", None, None)
+            "repos/org/repo/collaborators/a%2Fb%5Bbot%5D/permission", None, None
+        )
 
     def test_only_a_human_move_into_the_stage_is_an_approval(self):
         """Refuse bots, unknown people, other fields, other stages and a cleared field."""
-        for change in (dict(actor=None), dict(actor=dict(__typename="Bot", login="writer")),
-                       dict(issueField=dict(id="other")), dict(issueField=None), dict(stage="Backlog")):
+        for change in (
+            dict(actor=None),
+            dict(actor=dict(__typename="Bot", login="writer")),
+            dict(issueField=dict(id="other")),
+            dict(issueField=None),
+            dict(stage="Backlog"),
+        ):
             self.events[0] = {**self.move, **change}
             with self.assertRaisesRegex(IssueRefused, "human move"):
                 self.read()
-        removed = dict(__typename="IssueFieldRemovedEvent", issueField=dict(id="field"),
-                       createdAt="2026-01-01T10:00:02Z", actor=self.move["actor"])
+        removed = dict(
+            __typename="IssueFieldRemovedEvent",
+            issueField=dict(id="field"),
+            createdAt="2026-01-01T10:00:02Z",
+            actor=self.move["actor"],
+        )
         self.events[:] = [self.move, removed]
         with self.assertRaisesRegex(IssueRefused, "human move"):
             self.read()
