@@ -1,0 +1,6 @@
+# GitHub features that actionlint does not know yet. Remove a line once actionlint supports it.
+paths:
+  .github/workflows/launcher.yml:
+    ignore:
+      - 'invalid activity type "field_added" for "issues"'
+      - 'unexpected key "queue" for "concurrency" section'
