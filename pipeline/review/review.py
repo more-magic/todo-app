@@ -11,9 +11,9 @@ needs RESULT, the JSON described in schema.json, and RUN_URL.
 
 import json
 import os
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from urllib.request import Request, urlopen
 
 INPUT = Path(".review")
@@ -61,7 +61,9 @@ def prepare_review_input():
     pull = json.loads(request_github(f"pulls/{os.environ['PR_NUMBER']}"))
     INPUT.mkdir()
     (INPUT / "pull_request.md").write_text(f"# {pull['title']}\n\n{pull['body'] or ''}\n", encoding="utf-8")
-    (INPUT / "files.txt").write_text("".join(f"{file['filename']}\n" for file in list_changed_files()), encoding="utf-8")
+    (INPUT / "files.txt").write_text(
+        "".join(f"{file['filename']}\n" for file in list_changed_files()), encoding="utf-8"
+    )
     (INPUT / "change.diff").write_text(compare_reviewed_commits("application/vnd.github.diff"), encoding="utf-8")
 
 
@@ -86,7 +88,9 @@ def compose_review(result, files, unread):
         if finding["line"] in lines.get(finding["path"], ()):
             comments.append(dict(path=finding["path"], line=finding["line"], side="RIGHT", body=text))
         else:
-            general.append(f"{text}\n\nIn `{finding['path']}`" + (f", line {finding['line']}" if finding["line"] else ""))
+            general.append(
+                f"{text}\n\nIn `{finding['path']}`" + (f", line {finding['line']}" if finding["line"] else "")
+            )
     count = len(result["findings"])
     outcome = {0: "No problems found.", 1: "1 problem found."}.get(count, f"{count} problems found.")
     parts = [f"## Claude review\n\n**{outcome}** {result['summary']}"]

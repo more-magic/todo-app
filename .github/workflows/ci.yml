@@ -1,4 +1,4 @@
-# Checks the application and scans for secrets. No secrets are available to the jobs.
+# Checks the application and the pipeline scripts, and scans for secrets. No secrets are available to the jobs.
 name: ci
 on:
   pull_request:
@@ -38,6 +38,18 @@ jobs:
           persist-credentials: false
       - run: app/backend/test_image.sh
 
+  pipeline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: pipeline/check.sh
+
   files:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -50,7 +62,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - run: uvx prek@0.6.2 run --all-files --show-diff-on-failure
         env:
-          SKIP: gitleaks,backend # the other jobs cover these
+          SKIP: gitleaks,backend,pipeline # the other jobs cover these
 
   secrets:
     runs-on: ubuntu-24.04
@@ -100,7 +112,7 @@ jobs:
   # One result that stands for all jobs, so that a branch rule needs to name only this one.
   ci-ok:
     if: always()
-    needs: [backend, image, files, secrets, dependencies]
+    needs: [backend, image, pipeline, files, secrets, dependencies]
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:

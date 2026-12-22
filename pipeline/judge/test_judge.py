@@ -64,11 +64,20 @@ class Verdicts(unittest.TestCase):
 class Codeowners(unittest.TestCase):
     def test_protected_paths_have_an_owner(self):
         for path in (
-            ".github/CODEOWNERS", ".github/workflows/judge.yml", "pipeline/judge/judge.py",
-            "pipeline.toml", "app/contract/a.md", "app/backend/contract/tests/a.py",
-            "AGENTS.md", "CLAUDE.md", "app/web/AGENTS.md", ".claude/settings.json",
-            "app/.claude/settings.json", "docs/vision.md",
-            "docs/development/AGENTS.md", "docs/reference/CLAUDE.md",
+            ".github/CODEOWNERS",
+            ".github/workflows/judge.yml",
+            "pipeline/judge/judge.py",
+            "pipeline.toml",
+            "app/contract/a.md",
+            "app/backend/contract/tests/a.py",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "app/web/AGENTS.md",
+            ".claude/settings.json",
+            "app/.claude/settings.json",
+            "docs/vision.md",
+            "docs/development/AGENTS.md",
+            "docs/reference/CLAUDE.md",
             "docs/operations/.claude/settings.json",
         ):
             self.assertTrue(j.find_owners(path, RULES), path)
@@ -83,8 +92,17 @@ class Codeowners(unittest.TestCase):
         self.assertEqual(j.find_owners("docs/open/a", rules), ())
 
     def test_other_patterns_are_errors(self):
-        for line in ("* @a", "*.py @a", "/a/*/b @a", "docs/open/ @a", "!/a/ @a", "/a[b]/ @a",
-                     "**/a @a", "/a/ a@example.com", "/a/ @a # note"):
+        for line in (
+            "* @a",
+            "*.py @a",
+            "/a/*/b @a",
+            "docs/open/ @a",
+            "!/a/ @a",
+            "/a[b]/ @a",
+            "**/a @a",
+            "/a/ a@example.com",
+            "/a/ @a # note",
+        ):
             with self.assertRaises(j.JudgeError, msg=line):
                 j.parse_codeowners(line)
 
@@ -94,10 +112,18 @@ class SettingsFile(unittest.TestCase):
         good = 'version = 1\n[risk]\nlow_risk_folders = ["docs/"]\nmax_changed_lines = 5\n'
         j.parse_settings(good)
         for old, new in (
-            ("version = 1", "version = 2"), ('"docs/"', '"docs"'), ('"docs/"', '"/docs/"'),
-            ('"docs/"', '"../"'), ('"docs/"', '""'), ('["docs/"]', '"docs/"'),
-            ("= 5", "= true"), ("= 5", "= -1"), ("= 5", '= "5"'),
-            ("max_changed_lines = 5", ""), ("= 5", "= 5\nmode = 1"), ("[risk]", "[risk"),
+            ("version = 1", "version = 2"),
+            ('"docs/"', '"docs"'),
+            ('"docs/"', '"/docs/"'),
+            ('"docs/"', '"../"'),
+            ('"docs/"', '""'),
+            ('["docs/"]', '"docs/"'),
+            ("= 5", "= true"),
+            ("= 5", "= -1"),
+            ("= 5", '= "5"'),
+            ("max_changed_lines = 5", ""),
+            ("= 5", "= 5\nmode = 1"),
+            ("[risk]", "[risk"),
         ):
             with self.assertRaises(j.JudgeError, msg=new):
                 j.parse_settings(good.replace(old, new))
@@ -126,8 +152,11 @@ class FakeGitHub:
     def get_pull_request(self, number):
         """Return a pull request at the next commit in the list."""
         repo = {"id": 1, "default_branch": "main"}
-        return {"head": {"sha": next(self.heads), "repo": repo}, "base": {"ref": self.base, "repo": repo},
-                "changed_files": self.count}
+        return {
+            "head": {"sha": next(self.heads), "repo": repo},
+            "base": {"ref": self.base, "repo": repo},
+            "changed_files": self.count,
+        }
 
     def list_changed_files(self, number, expected_count):
         """Return the files through the real client's paging, with a fake request."""
@@ -138,7 +167,7 @@ class FakeGitHub:
     def page(self, path):
         """Return the page of files that `path` asks for."""
         number = int(path.rsplit("=", 1)[1])
-        return self.files[(number - 1) * 100:number * 100]
+        return self.files[(number - 1) * 100 : number * 100]
 
     def post_comment(self, number, text):
         """Record the comment."""
@@ -176,8 +205,13 @@ class Runs(unittest.TestCase):
     def test_every_problem_gives_an_error_status(self):
         one = [changed_file("a")]
         for problem in (
-            {"head": "new"}, {"after": "new"}, {"count": 2}, {"count": 3001}, {"base": "other"},
-            {"fail_on": "files"}, {"fail_on": "comments"},
+            {"head": "new"},
+            {"after": "new"},
+            {"count": 2},
+            {"count": 3001},
+            {"base": "other"},
+            {"fail_on": "files"},
+            {"fail_on": "comments"},
         ):
             code, sent = self.run_judge(one, **problem)
             self.assertEqual(code, 1, problem)
