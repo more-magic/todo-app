@@ -126,7 +126,9 @@ class GitHub:
         """Reject partial GraphQL responses, including permission failures."""
         result = self.request("graphql", {"query": query, "variables": variables})
         if result.get("errors"):
-            operation = {MOVE: "move card", QUEUE: "read queue"}.get(query, "read card")
+            operation = {MOVE: "move card", QUEUE: "read queue", STAGE_FIELDS: "read stage field"}.get(
+                query, "read card"
+            )
             error_type = result["errors"][0].get("type")
             hint = {
                 "FORBIDDEN": "check writer access to issues and projects",

@@ -74,6 +74,9 @@ class CardTests(unittest.TestCase):
             self.github.request.side_effect = [empty, missing]
             with self.assertRaisesRegex(RuntimeError, "Cannot find the issue field Stage"):
                 self.github.move_card(7, None, "Backlog")
+        self.github.request.side_effect = [empty, dict(errors=[dict(type="FORBIDDEN")])]
+        with self.assertRaisesRegex(RuntimeError, "read stage field.*writer access"):
+            self.github.move_card(7, None, "Backlog")
         fields = dict(data=dict(repository=dict(issueFields=dict(nodes=[{}, stage]))))
         self.github.request.side_effect = [empty, fields, dict(data={}), self.card("Backlog")]
         self.github.move_card(7, None, "Backlog")

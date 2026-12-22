@@ -140,6 +140,9 @@ def put_new_issue_into_backlog(github, number):
     if github.read_stage(number) is not None:
         return "Issue already has a stage"
     github.move_card(number, None, BACKLOG)
+    # If the issue was closed just before this move, the run for the closing found no stage to change.
+    if github.repo(f"issues/{number}")["state"] != "open":
+        return move_closed_issue_to_done(github, number)
     return BACKLOG
 
 
