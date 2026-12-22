@@ -2,6 +2,19 @@ name: Change
 description: A new feature or a change to an existing one
 projects: ["more-magic/2"]
 body:
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part
+      description: The part of the project that changes. Only the parts under [contracts] in pipeline.toml get a contract.
+      options:
+        - Backend
+        - Web app
+        - Pipeline
+        - Documentation
+        - Other
+    validations:
+      required: true
   - type: textarea
     id: goal
     attributes:

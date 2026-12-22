@@ -2,8 +2,21 @@ name: Bug
 description: Something does not work as it should
 labels: [bug]
 projects: ["more-magic/2"]
-# The first four parts match change.yml, so one check covers both forms.
+# The first five parts match change.yml, so one check covers both forms.
 body:
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part
+      description: The part of the project that changes. Only the parts under [contracts] in pipeline.toml get a contract.
+      options:
+        - Backend
+        - Web app
+        - Pipeline
+        - Documentation
+        - Other
+    validations:
+      required: true
   - type: textarea
     id: goal
     attributes:

@@ -116,14 +116,14 @@ def comment_with_link_to_run(github, number):
         print(f"::warning::Could not comment on #{number}: {type(error).__name__} {error}")
 
 
-def create_draft_contract_pull_request(github, number, intent, settings):
+def open_contract_pull_request(github, number, intent, folder, settings):
     """Open a pull request from a saved contract branch, or run the author and publish a new one."""
     branch = f"agent/contract-{number}"
     if github.find_pull(branch):
         return "Contract pull request already exists"
     intent_path = f"changes/{number}/intent.md"
-    criteria_path = f"contract/{number}/criteria.md"
-    tests_path = f"contract/{number}/test_acceptance.py"
+    criteria_path = f"{folder}/{number}/criteria.md"
+    tests_path = f"{folder}/{number}/test_acceptance.py"
     saved = github.read_file(branch, intent_path)
     if saved is not None:
         if saved != intent or not all(github.read_file(branch, path) for path in (criteria_path, tests_path)):
@@ -135,13 +135,13 @@ def create_draft_contract_pull_request(github, number, intent, settings):
         base = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, env={"PATH": os.environ["PATH"]}
         ).strip()
-        with tempfile.TemporaryDirectory() as folder:
-            workspace = Path(folder) / "workspace"
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = Path(temporary) / "workspace"
             workspace.mkdir()
             comment_with_link_to_run(github, number)
             criteria, tests = run_contract_author(workspace, intent, settings)
             files = {intent_path: intent, criteria_path: criteria, tests_path: tests}
-            scan_contract_files_for_secrets(files, Path(folder) / "publication")
+            scan_contract_files_for_secrets(files, Path(temporary) / "publication")
             if github.read_stage(number) != "Contract":
                 raise RuntimeError("Card moved while the contract author was running")
             publish_contract_branch(github, branch, number, base, files)

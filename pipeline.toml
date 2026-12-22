@@ -20,6 +20,11 @@ stage_field = "Stage"
 maintainer = "DenesPal"
 writer = "more-magic-writer[bot]"
 
+[contracts]
+# Only these parts of the project get an acceptance contract, each in its own folder.
+# The names are the choices for "Part" in the issue forms.
+Backend = "app/backend/contract"
+
 [roles.contract_author]
 live = true
 model = "sonnet"

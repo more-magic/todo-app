@@ -9,6 +9,10 @@ To use an outsider's report, a maintainer rewrites it as a new issue.
 Close the original with a comment that points to the new issue.
 Do not link back to the original in the new issue's body.
 
+The issue names its **Part** of the project. Only the parts under `[contracts]` in
+`pipeline.toml` get a contract, in the folder given there. The launcher refuses the others,
+such as changes to the pipeline itself: make those without a contract.
+
 The launcher refuses an issue with any of these in its title or body:
 
 - HTML comments.
@@ -81,8 +85,8 @@ and `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`). A secret in
 the review environment is unavailable to this workflow.
 
 Review the pull request from `agent/contract-<issue>`. It opens ready for review, because
-the agent has finished. GitHub requests a review from the owner of `/contract/` in
-`CODEOWNERS`. The host checks syntax and scans for secrets. It never executes generated tests.
+the agent has finished. GitHub requests a review from the owner of the contract
+folder in `CODEOWNERS`. The host checks syntax and scans for secrets. It never executes generated tests.
 
 The sandbox receives a disposable copy of tracked files without Git metadata.
 Claude Code uses read-only tools. The kit supplies a placeholder in the VM,

@@ -18,6 +18,7 @@ TESTS = "import unittest\nclass Check(unittest.TestCase):\n    def test_document
 RESULT = json.dumps(
     dict(subtype="success", is_error=False, result=json.dumps(dict(criteria="A criterion", tests=TESTS)))
 )
+FOLDER = "app/backend/contract"
 ENV = dict(
     DOCKER_TOKEN="test",
     DOCKER_USERNAME="test",
@@ -33,7 +34,11 @@ class ContractTests(unittest.TestCase):
         """Create an issue with a frozen board approval."""
         self.settings = dict(maintainer="owner", label="demo")
         self.author = dict(live=True, model="sonnet", timeout_seconds=30)
-        self.config = dict(launcher=self.settings, roles=dict(contract_author=self.author, planner=dict(live=False)))
+        self.config = dict(
+            launcher=self.settings,
+            contracts=dict(Backend=FOLDER),
+            roles=dict(contract_author=self.author, planner=dict(live=False)),
+        )
         self.project = Project(self.settings)
         self.project.column = "Contract"
         self.intent = launch.format_validated_intent(self.project.issue)
@@ -73,16 +78,16 @@ class ContractTests(unittest.TestCase):
 
     def test_use_selected_role_settings(self):
         """Pass the selected model and timeout to the live handler."""
-        with patch("launch.create_draft_contract_pull_request") as publish:
+        with patch("launch.open_contract_pull_request") as publish:
             self.request_live_contract()
-            publish.assert_called_once_with(self.project, 7, self.intent, self.author)
+            publish.assert_called_once_with(self.project, 7, self.intent, FOLDER, self.author)
 
     def test_freeze_issue_before_claim_and_reuse_after_failure(self):
         """Freeze the approved text once and let the maintainer resume an interrupted run."""
         self.project.column = "Ready for contract"
         self.project.files.clear()
         self.project.read_approved_issue = Mock(return_value=self.project.issue)
-        with patch("launch.create_draft_contract_pull_request") as publish:
+        with patch("launch.open_contract_pull_request") as publish:
             publish.side_effect = [RuntimeError("interrupted"), "ok"]
             with self.assertRaisesRegex(RuntimeError, "interrupted"):
                 self.request_live_contract()
@@ -97,7 +102,7 @@ class ContractTests(unittest.TestCase):
         self.project.files.clear()
         self.project.issue["body"] = BODY + "<!-- hidden -->"
         self.project.read_approved_issue = Mock(return_value=self.project.issue)
-        with patch("launch.create_draft_contract_pull_request") as publish:
+        with patch("launch.open_contract_pull_request") as publish:
             with self.assertRaisesRegex(ValueError, "HTML comment"):
                 self.request_live_contract()
             publish.assert_not_called()
@@ -106,7 +111,7 @@ class ContractTests(unittest.TestCase):
 
     def test_only_matching_intent_reaches_author(self):
         """Reject unauthorized requests, stale cards and changed or missing snapshots."""
-        with patch("launch.create_draft_contract_pull_request") as publish:
+        with patch("launch.open_contract_pull_request") as publish:
             self.request_live_contract("other")
             self.project.column = "Coding"
             with self.assertRaisesRegex(RuntimeError, "Contract"):
@@ -250,14 +255,14 @@ fi
             patch("contract.scan_contract_files_for_secrets") as scan,
         ):
             with self.assertRaises(TimeoutError):
-                contract.create_draft_contract_pull_request(github, 7, self.intent, {})
+                contract.open_contract_pull_request(github, 7, self.intent, FOLDER, {})
             files = github.repo.call_args_list[2].args[1]["tree"]
             self.assertEqual(
                 {entry["path"] for entry in files},
-                {"changes/7/intent.md", "contract/7/criteria.md", "contract/7/test_acceptance.py"},
+                {"changes/7/intent.md", f"{FOLDER}/7/criteria.md", f"{FOLDER}/7/test_acceptance.py"},
             )
             github.read_file.side_effect = [self.intent, "A", TESTS]
-            contract.create_draft_contract_pull_request(github, 7, self.intent, {})
+            contract.open_contract_pull_request(github, 7, self.intent, FOLDER, {})
             self.assertNotIn("draft", github.repo.call_args.args[1])
             scan.assert_called_once()
             run.assert_called_once()
@@ -277,7 +282,7 @@ fi
             self.assertRaisesRegex(InterruptedError, "agent failed"),
         ):
             github.attach_mock(run, "run_contract_author")
-            contract.create_draft_contract_pull_request(github, 7, self.intent, {})
+            contract.open_contract_pull_request(github, 7, self.intent, FOLDER, {})
         return output.getvalue()
 
     def test_comment_with_link_to_run(self):
@@ -300,5 +305,5 @@ fi
     def test_no_comment_without_an_agent(self):
         """Stay silent when the contract pull request already exists."""
         github = Mock()
-        contract.create_draft_contract_pull_request(github, 7, self.intent, {})
+        contract.open_contract_pull_request(github, 7, self.intent, FOLDER, {})
         github.repo.assert_not_called()

@@ -23,6 +23,7 @@ build-backend = "uv_build"
 
 [tool.ruff]
 target-version = "py314"
+extend-exclude = ["contract"] # approved text from the contract author, which stays as it is
 
 [tool.ruff.lint]
 select = [
