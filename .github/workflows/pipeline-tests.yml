@@ -21,6 +21,7 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest discover pipeline/judge
       - run: python3 -m unittest discover pipeline/launcher
+      - run: python3 -m unittest discover pipeline/review
       - run: python3 -m unittest discover pipeline/setup
       - run: python3 -m unittest discover pipeline/adr
       - run: git fetch --no-tags --depth=1 origin main

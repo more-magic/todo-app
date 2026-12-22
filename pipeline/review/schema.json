@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "files_read", "findings"],
+  "properties": {
+    "summary": {"type": "string", "description": "What you checked, in one to three sentences"},
+    "files_read": {"type": "array", "items": {"type": "string"}},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "line", "title", "explanation"],
+        "properties": {
+          "path": {"type": "string"},
+          "line": {"type": "integer"},
+          "title": {"type": "string"},
+          "explanation": {"type": "string"}
+        }
+      }
+    }
+  }
+}
