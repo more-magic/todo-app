@@ -276,7 +276,7 @@ class GitHub:
             self.repo("git/refs", {"ref": f"refs/heads/{branch}", "sha": sha})
 
     def find_pull(self, branch):
-        """Find even a closed draft, so a replay cannot reopen discarded work."""
+        """Find even a closed pull request, so a replay cannot reopen discarded work."""
         owner = self.repository.split("/")[0]
         query = urlencode(dict(state="all", head=f"{owner}:{branch}", base="main"))
         pulls = self.repo(f"pulls?{query}")

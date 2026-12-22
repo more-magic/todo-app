@@ -2,6 +2,7 @@
 /.github/        @DenesPal
 /pipeline/       @DenesPal
 /pipeline.toml   @DenesPal
+/contract/       @DenesPal
 /app/**/contract/ @DenesPal
 /docs/           @DenesPal
 /docs/reference/

@@ -248,6 +248,6 @@ fi
             )
             github.read_file.side_effect = [self.intent, "A", TESTS]
             contract.create_draft_contract_pull_request(github, 7, self.intent, {})
-            self.assertTrue(github.repo.call_args.args[1]["draft"])
+            self.assertNotIn("draft", github.repo.call_args.args[1])
             scan.assert_called_once()
             run.assert_called_once()
