@@ -1,0 +1,23 @@
+# Checks at each commit. Install them once per clone: see docs/development/README.md.
+# CI runs these too, but scans for secrets in a separate step.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-merge-conflict
+      - id: check-added-large-files
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # v8.30.1
+    hooks:
+      - id: gitleaks
+        args: [--config=pipeline/checks/gitleaks.toml]
+  - repo: local
+    hooks:
+      - id: backend
+        name: backend format and lint
+        entry: app/backend/check.sh fast
+        language: system
+        files: ^app/backend/.*\.py$
+        pass_filenames: false

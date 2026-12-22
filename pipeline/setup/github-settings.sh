@@ -52,4 +52,3 @@ upsert "repos/$repo/rulesets" '.[]' "$(cat "$templates/ruleset-tags.json")"
 upsert "repos/$repo/rulesets" '.[]' "$(jq --argjson id "$judge_id" \
   '(.rules[] | select(.type == "required_status_checks").parameters.required_status_checks[].integration_id) = $id' \
   "$templates/ruleset-main.json")"
-
