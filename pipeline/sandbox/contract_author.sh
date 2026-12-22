@@ -24,7 +24,7 @@ sbx create --name "$name" --kit "$kit" shell "$workspace"
 trap 'sbx rm -f "$name" || true' EXIT
 sbx secret set claude-subscription --sandbox "$name" --force -t "$token" >/dev/null 2>&1
 unset token
-sbx stop "$name"
+# Local service secrets apply immediately. Keep the same VM for installation and authoring.
 sbx exec "$name" bash -c 'set -eo pipefail; test "$CLAUDE_CODE_OAUTH_TOKEN" = proxy-managed; curl -fsSL https://claude.ai/install.sh | bash -s 2.1.351'
 sbx exec -w "$workspace" "$name" bash -c '
   set -eu

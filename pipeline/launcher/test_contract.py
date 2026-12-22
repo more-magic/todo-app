@@ -102,7 +102,7 @@ class ContractTests(unittest.TestCase):
                 self.assertEqual(failure.exception.returncode, 23)
 
     def test_simulated_sandbox_process(self):
-        """Run the actual driver against a fake sbx command and a disposable checkout."""
+        """Require sandbox-scoped credential setup before exec without stopping the VM."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             home = root / "home"
@@ -117,6 +117,14 @@ test -z "${CLAUDE_CODE_OAUTH_TOKEN:-}"
 if [[ $1 == login ]]; then
     test "$(cat)" = test
 fi
+if [[ $1 == stop || $1 == restart ]]; then exit 23; fi
+if [[ $1 == secret && $2 == set ]]; then
+    test "$3" = claude-subscription
+    test "$4" = --sandbox
+    test "$5" = contract-author
+    touch "$HOME/bound"
+fi
+if [[ $1 == exec ]]; then test -f "$HOME/bound"; fi
 if [[ $1 == exec && $2 == -w ]]; then
     test -s "$3/.contract-input/role.md"
     test -s "$3/.contract-input/intent.md"
