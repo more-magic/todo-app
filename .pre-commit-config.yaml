@@ -7,7 +7,9 @@ repos:
       - id: trailing-whitespace
       - id: end-of-file-fixer
       - id: check-merge-conflict
+        args: [--assume-in-merge] # otherwise it checks nothing in CI
       - id: check-added-large-files
+        args: [--enforce-all] # otherwise it checks nothing in CI
   - repo: https://github.com/gitleaks/gitleaks
     rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # v8.30.1
     hooks:
