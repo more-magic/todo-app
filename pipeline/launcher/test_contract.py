@@ -116,9 +116,10 @@ class ContractTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(RuntimeError, "DOCKER_TOKEN"):
             self.request_live_contract()
 
-    def test_contract_files_end_with_one_line_break(self):
-        """End both files with one line break, whatever Claude returned."""
-        for ending in ("", "\n", "\n\n"):
+    def test_contract_files_have_no_trailing_whitespace(self):
+        """End both files with one line break and no spaces, whatever Claude returned."""
+        self.assertEqual(contract.remove_trailing_whitespace("- a  \n\t\n  - b\r\n\n"), "- a\n\n  - b\n")
+        for ending in ("", "\n", "  \n\n"):
             answer = json.dumps(dict(criteria="A criterion" + ending, tests=TESTS.rstrip() + ending))
             raw = json.dumps(dict(subtype="success", is_error=False, result=answer))
             files = contract.parse_and_validate_contract_response(raw)

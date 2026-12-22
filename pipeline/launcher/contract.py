@@ -13,7 +13,7 @@ CREDENTIALS = ("DOCKER_USERNAME", "DOCKER_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
 
 
 def parse_and_validate_contract_response(raw):
-    """Validate Claude's response without executing it; return both files ending in one line break."""
+    """Validate Claude's response without executing it; return both files cleaned."""
     try:
         if len(raw) > 256_000:
             raise ValueError
@@ -30,7 +30,12 @@ def parse_and_validate_contract_response(raw):
             raise ValueError
     except (KeyError, ValueError, TypeError, SyntaxError, RecursionError):
         raise RuntimeError("Claude returned no valid contract and unittest module") from None
-    return files["criteria"].rstrip() + "\n", files["tests"].rstrip() + "\n"
+    return remove_trailing_whitespace(files["criteria"]), remove_trailing_whitespace(files["tests"])
+
+
+def remove_trailing_whitespace(text):
+    """Remove spaces at the end of each line and end the text with one line break."""
+    return "\n".join(line.rstrip() for line in text.rstrip().split("\n")) + "\n"
 
 
 def run_contract_author(workspace, intent, settings):
