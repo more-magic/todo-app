@@ -43,11 +43,13 @@ def run_contract_author(workspace, intent, settings):
     inputs.mkdir()
     (inputs / "intent.md").write_text(intent)
     (inputs / "role.md").write_bytes((ROOT / "pipeline/roles/contract_author.md").read_bytes())
-    # Never stream model output or the transcript to the public Actions log.
-    result = subprocess.run(["bash", str(CONTRACT_AUTHOR_SCRIPT), str(workspace), settings["model"]],
-                            env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            timeout=settings["timeout_seconds"], check=True)
-    return parse_and_validate_contract_response(result.stdout)
+    # A background sandbox process may inherit stdout. Wait for the driver, not pipe EOF.
+    with tempfile.TemporaryFile() as output:
+        subprocess.run(["bash", str(CONTRACT_AUTHOR_SCRIPT), str(workspace), settings["model"]],
+                       env=env, stdin=subprocess.DEVNULL, stdout=output,
+                       timeout=settings["timeout_seconds"], check=True)
+        output.seek(0)
+        return parse_and_validate_contract_response(output.read(256_001))
 
 
 def scan_contract_files_for_secrets(files, directory):

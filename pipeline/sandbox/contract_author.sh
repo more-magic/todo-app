@@ -20,8 +20,8 @@ bindings:
     apiKey:
       domains: [api.anthropic.com]
 YAML
-trap 'sbx rm -f "$name" || true' EXIT
 sbx create --name "$name" --kit "$kit" shell "$workspace"
+trap 'sbx rm -f "$name" || true' EXIT
 sbx secret set claude-subscription --sandbox "$name" --force -t "$token" >/dev/null 2>&1
 unset token
 sbx stop "$name"
