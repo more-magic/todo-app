@@ -116,6 +116,22 @@ class ContractTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(RuntimeError, "DOCKER_TOKEN"):
             self.request_live_contract()
 
+    def test_contract_files_have_no_trailing_whitespace(self):
+        """End both files with one line break and no spaces, whatever Claude returned."""
+        self.assertEqual(contract.remove_trailing_whitespace("- a  \n\t\n  - b\r\n\n"), "- a\n\n  - b\n")
+        for ending in ("", "\n", "  \n\n"):
+            answer = json.dumps(dict(criteria="A criterion" + ending, tests=TESTS.rstrip() + ending))
+            raw = json.dumps(dict(subtype="success", is_error=False, result=answer))
+            files = contract.parse_and_validate_contract_response(raw)
+            self.assertEqual(files, ("A criterion\n", TESTS.rstrip() + "\n"))
+
+    def test_reject_tests_that_cleaning_would_change(self):
+        """Refuse a multi-line string with spaces at a line end instead of changing what the test checks."""
+        tests = TESTS + '\nTASKS = """task  \nnext"""\n'
+        raw = json.dumps(dict(subtype="success", is_error=False, result=json.dumps(dict(criteria="A", tests=tests))))
+        with self.assertRaisesRegex(RuntimeError, "spaces at the end of a line"):
+            contract.parse_and_validate_contract_response(raw)
+
     def test_reject_invalid_contracts(self):
         """Refuse model errors, extra output paths, syntax errors and absent tests."""
         for data in (
@@ -190,7 +206,7 @@ fi
             env = dict(ENV, PATH=f"{root}:{os.environ['PATH']}", GH_TOKEN="never-forward", HOME=str(home))
             with patch.dict(os.environ, env):
                 result = contract.run_contract_author(workspace, self.intent, self.author)
-            self.assertEqual(result, ("A criterion", TESTS))
+            self.assertEqual(result, ("A criterion\n", TESTS + "\n"))
 
     def test_scan_failure_blocks_publication(self):
         """Do not publish if the scanner fails."""

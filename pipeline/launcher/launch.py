@@ -15,7 +15,7 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-from contract import create_draft_contract_pull_request
+from contract import create_draft_contract_pull_request, remove_trailing_whitespace
 from github import GitHub, IssueRefused
 
 HERE = Path(__file__).resolve().parent
@@ -237,7 +237,7 @@ def format_validated_intent(issue):
         answers = [text.strip() for title, text in zip(parts[1::2], parts[2::2], strict=True) if title == heading]
         if len(answers) != 1 or answers[0] in ("", "_No response_"):
             raise ValueError(f"Missing or ambiguous issue section: {heading}")
-    return f"# {issue['title']}\n\n{body}\n"
+    return remove_trailing_whitespace(f"# {issue['title']}\n\n{body}")
 
 
 def refuse_hidden_content_and_images(title, body):

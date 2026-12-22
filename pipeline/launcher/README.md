@@ -51,8 +51,8 @@ You can also run **supervised launcher** manually on main. Leave the issue empty
 the next card. Give an issue number to start that approved issue out of order, even if it
 is blocked. Only the configured maintainer can resume an issue that is already in **Contract**.
 
-The launcher writes the approved title and body to `changes/<issue>/intent.md`
-on `agent/intent-<issue>` before claiming the card. A retry in **Contract** requires
+The launcher writes the approved title and body to `changes/<issue>/intent.md`,
+without spaces at the ends of lines, on `agent/intent-<issue>` before claiming the card. A retry in **Contract** requires
 the same frozen text. A different saved snapshot requires maintainer review.
 An existing rehearsal card needs a fresh move into **Ready for contract**.
 A verified contract merge advances the card to **Ready for coding**. The planner is disabled.
