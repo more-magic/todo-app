@@ -12,9 +12,7 @@ from unittest.mock import patch
 import launch
 from github import IssueRefused
 
-BODY = "\r\n".join(
-    f"### {heading}\r\n\r\n{'Backend' if heading == 'Part' else 'An example'}\r\n" for heading in launch.HEADINGS
-)
+BODY = "\r\n".join(f"### {heading}\r\n\r\nAn example\r\n" for heading in launch.HEADINGS)
 NORMAL_BODY = BODY.replace("\r\n", "\n")
 
 
@@ -213,7 +211,7 @@ class SelectionTests(unittest.TestCase):
 
     def setUp(self):
         """Prepare a board where every waiting issue is approved."""
-        self.config = dict(contracts=dict(Backend="app/backend/contract"), roles=dict(contract_author=dict(live=True)))
+        self.config = dict(roles=dict(contract_author=dict(live=True)))
         self.cards = [self.card(5, stage="Contract"), self.card(9), self.card(7)]
         self.refused = {}
         self.project = Project(dict(maintainer="owner"))
@@ -289,15 +287,6 @@ class SelectionTests(unittest.TestCase):
                 self.cards = []
                 self.assertEqual(launch.run_scenario(self.project, self.config, args, "anyone"), "No card is ready")
             self.assertEqual(output.read_text(), "issue=9\nrole=contract_author\n")
-
-    def test_only_listed_parts_get_a_contract(self):
-        """Refuse a pipeline issue before anything is written, and ignore a part named in another answer."""
-        with self.assertRaisesRegex(IssueRefused, "gets no contract. Only these do: Backend"):
-            self.project.issue["body"] = BODY.replace("Backend", "Pipeline").replace("An example", "Backend")
-            launch.choose_contract_folder(self.config, launch.format_validated_intent(self.project.issue))
-        self.project.issue["body"] = BODY
-        intent = launch.format_validated_intent(self.project.issue)
-        self.assertEqual(launch.choose_contract_folder(self.config, intent), "app/backend/contract")
 
     def test_new_issue_goes_to_the_backlog(self):
         """Set the first stage only on an open issue that has none."""

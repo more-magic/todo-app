@@ -9,10 +9,6 @@ To use an outsider's report, a maintainer rewrites it as a new issue.
 Close the original with a comment that points to the new issue.
 Do not link back to the original in the new issue's body.
 
-The issue names its **Part** of the project. Only the parts under `[contracts]` in
-`pipeline.toml` get a contract, in the folder given there. The launcher refuses the others,
-such as changes to the pipeline itself: make those without a contract.
-
 The launcher refuses an issue with any of these in its title or body:
 
 - HTML comments.
@@ -66,6 +62,13 @@ An existing rehearsal card needs a fresh move into **Ready for contract**.
 Just before an agent starts, the launcher comments on the issue with a link to the run.
 Each run that starts an agent adds its own comment, and the launcher never changes it later.
 If the comment cannot be posted, the run log has a warning and the work continues.
+
+The contract author decides whether the change needs a contract, and in which component of the
+application it belongs. `app_folder` in `pipeline.toml` names the application's folder. The
+launcher accepts only `<app_folder>/contract` and `<app_folder>/<component>/contract`.
+A change that does not alter what the application does, such as one to the pipeline, needs no
+contract. The launcher then gives the reason on the issue and moves the card to
+**Ready for coding**. The approved text stays on `agent/intent-<issue>`.
 
 Merging a contract starts a new launcher run on main, because the writer environment
 allows only main. That run verifies the merge and advances the card to **Ready for coding**.

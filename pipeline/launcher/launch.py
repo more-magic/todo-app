@@ -19,7 +19,7 @@ from contract import open_contract_pull_request, remove_trailing_whitespace
 from github import GitHub, IssueRefused
 
 HERE = Path(__file__).resolve().parent
-HEADINGS = ("Part", "Goal", "Out of scope", 'What "done" means', "Confirmed examples")
+HEADINGS = ("Goal", "Out of scope", 'What "done" means', "Confirmed examples")
 # The Bug form has one optional field after the required answers.
 FORM_HEADING = re.compile(r"^### (" + "|".join(map(re.escape, (*HEADINGS, "Caused by"))) + r")$", re.MULTILINE)
 
@@ -121,7 +121,7 @@ def select_next_card(github, config, moved=None):
             if selected and number != moved:
                 continue
             try:
-                read_and_validate_approved_intent(github, config, number, stage)
+                read_and_validate_approved_intent(github, number, stage)
             except (IssueRefused, ValueError) as refusal:
                 if number == moved:
                     raise
@@ -181,11 +181,9 @@ def locate_frozen_intent(number):
     return f"agent/intent-{number}", f"changes/{number}/intent.md"
 
 
-def read_and_validate_approved_intent(github, config, number, stage):
+def read_and_validate_approved_intent(github, number, stage):
     """Return the approved issue text, or refuse it before anything is written."""
     intent = format_validated_intent(github.read_approved_issue(number, stage.ready))
-    if stage == CONTRACT:
-        choose_contract_folder(config, intent)
     if github.read_file(*locate_frozen_intent(number)) not in (None, intent):
         raise IssueRefused("Approved issue differs from the frozen intent. Review the saved branch.")
     return intent
@@ -197,7 +195,7 @@ def run_live_role(github, config, number, role, actor):
     column = github.read_stage(number)
     branch, path = locate_frozen_intent(number)
     if column == CONTRACT.ready:
-        intent = read_and_validate_approved_intent(github, config, number, CONTRACT)
+        intent = read_and_validate_approved_intent(github, number, CONTRACT)
         github.start_branch(branch)
         if github.read_file(branch, path) is None:
             github.create_file(branch, path, intent, f"Freeze approved intent for #{number}")
@@ -213,7 +211,7 @@ def run_live_role(github, config, number, role, actor):
             raise RuntimeError("Issue changed since approval. Review the frozen intent.")
     else:
         raise RuntimeError("Expected Ready for contract or Contract")
-    return open_contract_pull_request(github, number, intent, choose_contract_folder(config, intent), settings)
+    return open_contract_pull_request(github, number, intent, settings)
 
 
 def find_contract_issue_number(pull, writer):
@@ -258,18 +256,6 @@ def format_validated_intent(issue):
         if len(answers) != 1 or answers[0] in ("", "_No response_"):
             raise ValueError(f"Missing or ambiguous issue section: {heading}")
     return remove_trailing_whitespace(f"# {issue['title']}\n\n{body}")
-
-
-def choose_contract_folder(config, intent):
-    """Return the contract folder for the part of the project that the issue names, or refuse other parts."""
-    sections = FORM_HEADING.split(intent)
-    part = sections[sections.index("Part") + 1].strip()
-    if part not in config["contracts"]:
-        raise IssueRefused(
-            "This part of the project gets no contract. Only these do: " + ", ".join(config["contracts"]) + ". "
-            "Move the card back to the backlog and make the change without one."
-        )
-    return config["contracts"][part]
 
 
 def refuse_hidden_content_and_images(title, body):
