@@ -117,11 +117,12 @@ class LauncherTests(unittest.TestCase):
         intent = launch.format_validated_intent(dict(title="Title", body=body))
         self.assertEqual(intent, "# Title\n\n" + body.replace("\r\n", "\n").rstrip("\n") + "\n")
 
-    def test_intent_ends_with_one_line_break(self):
-        """End the frozen text the same way whether or not the issue ends with line breaks."""
+    def test_intent_has_no_trailing_whitespace(self):
+        """Freeze the same text whether or not the issue has spaces or line breaks at its line ends."""
         body = BODY.replace("\r\n", "\n").rstrip("\n")
-        for ending in ("", "\n", "\r\n\r\n"):
-            intent = launch.format_validated_intent(dict(title="Title", body=body + ending))
+        for ending in ("", "\n", "\r\n\r\n", "  \n \n"):
+            spaced = body.replace("An example", "An example  ") + ending
+            intent = launch.format_validated_intent(dict(title="Title", body=spaced))
             self.assertEqual(intent, f"# Title\n\n{body}\n")
 
     def test_optional_bug_field_cannot_fill_in_for_examples(self):

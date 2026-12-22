@@ -5,7 +5,6 @@ repos:
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # v6.0.0
     hooks:
       - id: trailing-whitespace
-        exclude: ^changes/ # keep approved issue text as it is
       - id: end-of-file-fixer
       - id: check-merge-conflict
         args: [--assume-in-merge] # otherwise it checks nothing in CI
