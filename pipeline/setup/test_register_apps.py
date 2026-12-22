@@ -68,8 +68,11 @@ class ExistingApps(unittest.TestCase):
         expected = r.read_app_template("judge")
         return dict(
             expected=expected,
-            installation={"permissions": dict(expected["default_permissions"]), "events": [],
-                          "repository_selection": "selected"},
+            installation={
+                "permissions": dict(expected["default_permissions"]),
+                "events": [],
+                "repository_selection": "selected",
+            },
             visible_without_login=False,
         )
 
@@ -108,8 +111,11 @@ class Environments(unittest.TestCase):
                 return "\n".join(json.dumps(policy) for policy in branch_policies)
             raise AssertionError(arguments)
 
-        with mock.patch.object(r, "gh", fake_gh), mock.patch.object(r, "gh_succeeds", lambda arguments: exists), \
-                mock.patch("builtins.print"):
+        with (
+            mock.patch.object(r, "gh", fake_gh),
+            mock.patch.object(r, "gh_succeeds", lambda arguments: exists),
+            mock.patch("builtins.print"),
+        ):
             r.prepare_environment("org/repo", "judge", "main")
         return changes
 
@@ -125,8 +131,10 @@ class Environments(unittest.TestCase):
 
     def test_a_tag_with_the_default_branch_name_stops_the_setup(self):
         """A tag rule named main is not the branch main."""
-        for policies in ([{"name": "main", "type": "tag"}],
-                         [{"name": "main", "type": "branch"}, {"name": "main", "type": "tag"}]):
+        for policies in (
+            [{"name": "main", "type": "tag"}],
+            [{"name": "main", "type": "branch"}, {"name": "main", "type": "tag"}],
+        ):
             with self.assertRaises(r.SetupError) as stop:
                 self.run_prepare(policies)
             self.assertIn("a tag rule 'main'", str(stop.exception))
@@ -148,11 +156,14 @@ class Environments(unittest.TestCase):
 class FederationPolicies(unittest.TestCase):
     def policy(self, role):
         """Return the policy steps for an app of this role."""
-        installation = {"app_slug": f"org-{role}", "html_url": "https://github.com/organizations/org/settings/installations/1"}
+        installation = {
+            "app_slug": f"org-{role}",
+            "html_url": "https://github.com/organizations/org/settings/installations/1",
+        }
         return r.describe_federation_policy("org", "org/repo", "main", role, installation)
 
     def test_bootstrap_policies_keep_their_original_scopes(self):
-        """The judge trusts judge.yml on pull_request_target; the writer trusts open-pull-request.yml on workflow_dispatch."""
+        """The judge trusts judge.yml on pull_request_target, the writer open-pull-request.yml on workflow_dispatch."""
         judge, writer = self.policy("judge"), self.policy("writer")
         self.assertIn(".github/workflows/judge.yml", judge)
         self.assertIn("only pull_request_target", judge)

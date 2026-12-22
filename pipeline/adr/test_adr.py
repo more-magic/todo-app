@@ -9,19 +9,36 @@ from pathlib import Path
 
 import adr
 
-SECTIONS = ("## Context\n\nWhy.\n\n## Decision\n\nWhat.\n\n## Alternatives\n\n- Other.\n\n"
-            "## Consequences\n\n- Result.\n\n## Revisit when\n\n- Sign.\n")
+SECTIONS = (
+    "## Context\n\nWhy.\n\n## Decision\n\nWhat.\n\n## Alternatives\n\n- Other.\n\n"
+    "## Consequences\n\n- Result.\n\n## Revisit when\n\n- Sign.\n"
+)
 INDEX = f"# Records\n\nIntro.\n\n## Format\n\nText.\n\n{adr.INDEX_START}\n\nOld list.\n"
 
 
-def write_record(directory: Path, number: int, slug: str = "some-decision", title: str = "Some decision",
-                 status: str = "accepted", superseded_by: int | None = None,
-                 note: str = "Depends on: none", sections: str = SECTIONS) -> Path:
+def write_record(
+    directory: Path,
+    number: int,
+    slug: str = "some-decision",
+    title: str = "Some decision",
+    status: str = "accepted",
+    superseded_by: int | None = None,
+    note: str = "Depends on: none",
+    sections: str = SECTIONS,
+) -> Path:
     """Write one record file and return its path."""
     path = directory / f"{number:04d}-{slug}.md"
-    front_matter = "\n".join(["---", f"number: {number}", f'title: "{title}"', f"status: {status}",
-                              "decided_on: 2026-12-19",
-                              f"superseded_by: {'null' if superseded_by is None else superseded_by}", "---"])
+    front_matter = "\n".join(
+        [
+            "---",
+            f"number: {number}",
+            f'title: "{title}"',
+            f"status: {status}",
+            "decided_on: 2026-12-19",
+            f"superseded_by: {'null' if superseded_by is None else superseded_by}",
+            "---",
+        ]
+    )
     note_block = f"{note}\n\n" if note else ""
     path.write_text(f"{front_matter}\n\n# ADR-{number:04d}: {title}\n\n{note_block}{sections}", encoding="utf-8")
     return path
@@ -29,8 +46,13 @@ def write_record(directory: Path, number: int, slug: str = "some-decision", titl
 
 def run_git(directory: Path, *args: str) -> None:
     """Run a git command in a test repository with a fixed author."""
-    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
-           "GIT_COMMITTER_EMAIL": "t@example.com", "PATH": "/usr/bin:/bin:/usr/local/bin"}
+    env = {
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.com",
+        "PATH": "/usr/bin:/bin:/usr/local/bin",
+    }
     subprocess.run(["git", "-C", str(directory), *args], check=True, capture_output=True, env=env)
 
 
@@ -68,18 +90,35 @@ class IndexTests(RecordTestCase):
         write_record(self.directory, 1, "first-choice", "First choice")
         self.assertEqual(self.run_command("index")[0], 0)
         text = self.read_index()
-        self.assertIn("- [ADR-0001](./0001-first-choice.md) First choice\n"
-                      "- [ADR-0002](./0002-second-choice.md) Second choice\n", text)
+        self.assertIn(
+            "- [ADR-0001](./0001-first-choice.md) First choice\n- [ADR-0002](./0002-second-choice.md) Second choice\n",
+            text,
+        )
         self.assertTrue(text.startswith("# Records\n\nIntro."))
         self.assertTrue(text.startswith(INDEX.removesuffix("Old list.\n")))
         self.assertNotIn("Old list.", text)
 
     def test_marks_superseded_and_retired_records(self) -> None:
         """Records that no longer apply are marked in the list."""
-        write_record(self.directory, 1, "old", "Old", status="superseded", superseded_by=3,
-                     note="2026-12-20: Replaced by ADR-0003. [Full version](https://example.org/old)", sections="")
-        write_record(self.directory, 2, "gone", "Gone", status="retired",
-                     note="2026-12-20: Feature removed. [Full version](https://example.org/gone)", sections="")
+        write_record(
+            self.directory,
+            1,
+            "old",
+            "Old",
+            status="superseded",
+            superseded_by=3,
+            note="2026-12-20: Replaced by ADR-0003. [Full version](https://example.org/old)",
+            sections="",
+        )
+        write_record(
+            self.directory,
+            2,
+            "gone",
+            "Gone",
+            status="retired",
+            note="2026-12-20: Feature removed. [Full version](https://example.org/gone)",
+            sections="",
+        )
         write_record(self.directory, 3, "new", "New", note="Depends on: none\n\nSupersedes ADR-0001.")
         self.assertEqual(self.run_command("index")[0], 0)
         text = self.read_index()
@@ -157,7 +196,10 @@ class CheckTests(RecordTestCase):
             ({"note": "Depends on: ADR-0002"}, "may only build on older records"),
             ({"note": "Depends on: missing"}, "invalid or repeated"),
             ({"sections": SECTIONS.replace("## Revisit when\n\n- Sign.\n", "")}, "sections missing: Revisit when"),
-            ({"sections": "## Decision\n\nWhat.\n\n" + SECTIONS.replace("## Decision\n\nWhat.\n\n", "")}, "in the order"),
+            (
+                {"sections": "## Decision\n\nWhat.\n\n" + SECTIONS.replace("## Decision\n\nWhat.\n\n", "")},
+                "in the order",
+            ),
             ({"sections": SECTIONS + "\n## Notes\n\nText.\n"}, "unknown sections: Notes"),
             ({"sections": SECTIONS + "\n## Sources\n\n"}, "empty sections must be left out: Sources"),
         ]
@@ -228,7 +270,6 @@ class BaseRefTests(RecordTestCase):
         code, errors = self.run_command("check", "--base", "nope")
         self.assertEqual(code, 1)
         self.assertIn("base ref nope not found", errors)
-
 
     def test_cannot_drop_last_published_record(self) -> None:
         (self.directory / "0002-main-second.md").unlink()

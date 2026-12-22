@@ -7,13 +7,13 @@ credentials stay on the runner.
 """
 
 import argparse
-from dataclasses import dataclass
 import os
-from pathlib import Path
 import re
 import sys
 import tomllib
 import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
 
 from contract import create_draft_contract_pull_request
 from github import GitHub, IssueRefused
@@ -48,8 +48,12 @@ def main():
     """Connect the selected scenario to the runner's trusted settings and writer identity."""
     args = parse_arguments(sys.argv[1:])
     config = tomllib.loads((HERE.parents[1] / "pipeline.toml").read_text())
-    github = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"],
-                    config["launcher"]["project"], config["launcher"]["stage_field"])
+    github = GitHub(
+        os.environ["GITHUB_REPOSITORY"],
+        os.environ["GH_TOKEN"],
+        config["launcher"]["project"],
+        config["launcher"]["stage_field"],
+    )
     print(run_scenario(github, config, args, os.environ["GITHUB_ACTOR"]))
 
 
@@ -230,7 +234,7 @@ def format_validated_intent(issue):
     refuse_hidden_content_and_images(issue["title"], body)
     parts = FORM_HEADING.split(body)
     for heading in HEADINGS:
-        answers = [text.strip() for title, text in zip(parts[1::2], parts[2::2]) if title == heading]
+        answers = [text.strip() for title, text in zip(parts[1::2], parts[2::2], strict=True) if title == heading]
         if len(answers) != 1 or answers[0] in ("", "_No response_"):
             raise ValueError(f"Missing or ambiguous issue section: {heading}")
     return f"# {issue['title']}\n\n{body}\n"
@@ -265,9 +269,11 @@ def is_invisible_or_control_character(character):
     # Tab is ordinary spacing and the zero width joiner (U+200D) builds emoji.
     if character in "\n\t\u200d":
         return False
-    return (unicodedata.category(character) in ("Cc", "Cf", "Co")
-            or "\U000e0100" <= character <= "\U000e01ef"
-            or character in HANGUL_FILLERS)
+    return (
+        unicodedata.category(character) in ("Cc", "Cf", "Co")
+        or "\U000e0100" <= character <= "\U000e01ef"
+        or character in HANGUL_FILLERS
+    )
 
 
 if __name__ == "__main__":

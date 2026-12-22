@@ -43,9 +43,7 @@ class JudgeError(Exception):
 def main():
     """Judge the pull request named in the environment; return the exit code."""
     github = GitHubClient(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
-    return judge_and_set_status(
-        github, int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"], os.environ["RUN_URL"]
-    )
+    return judge_and_set_status(github, int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"], os.environ["RUN_URL"])
 
 
 def judge_and_set_status(github, number, sha, run_url):
@@ -275,9 +273,16 @@ class GitHubClient:
 
     def set_policy_status(self, sha, state, description, run_url):
         """Set the `policy` status on a commit."""
-        self._request("POST", f"statuses/{sha}", {
-            "context": "policy", "state": state, "description": description[:140], "target_url": run_url,
-        })
+        self._request(
+            "POST",
+            f"statuses/{sha}",
+            {
+                "context": "policy",
+                "state": state,
+                "description": description[:140],
+                "target_url": run_url,
+            },
+        )
 
     def _request(self, method, path, data=None):
         """Send one request for this repository and return the answer as JSON."""
@@ -291,7 +296,7 @@ class GitHubClient:
                 "X-GitHub-Api-Version": "2022-11-28",
             },
         )
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - always https
             return json.load(response)
 
 

@@ -1,0 +1,14 @@
+{
+  "include": ["."],
+  "ignore": ["**/test_*.py"],
+  "pythonVersion": "3.12",
+  "typeCheckingMode": "standard",
+  "failOnWarnings": true,
+  "executionEnvironments": [
+    { "root": "adr" },
+    { "root": "judge" },
+    { "root": "launcher" },
+    { "root": "review" },
+    { "root": "setup" }
+  ]
+}
