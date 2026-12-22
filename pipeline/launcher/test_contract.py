@@ -2,15 +2,15 @@
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import contract
 import launch
-from test_launch import Project, BODY
+from test_launch import BODY, Project
 
 TESTS = "import unittest\nclass Check(unittest.TestCase):\n    def test_document(self): self.fail()"
 RESULT = json.dumps(

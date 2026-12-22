@@ -6,8 +6,8 @@ workflows sign in as these apps with workload federation: GitHub Actions gives t
 short-lived OIDC token, and a policy on the app decides which workflow runs it trusts.
 
 For each app, the script:
-- finds the app installed in the organisation by its name, through the slug GitHub makes of it. If there is none, it registers
-  the app through GitHub's app manifest flow, and waits until the app is installed on
+- finds the app installed in the organisation by its name, through the slug GitHub makes of it.
+  If there is none, it registers the app through GitHub's app manifest flow, and waits until the app is installed on
   selected repositories. The private key that GitHub makes at registration is dropped,
   never stored. If the app exists, the script checks it and stops on any difference;
 - first creates the environment for each app in the repository if it is missing, and checks that
@@ -65,7 +65,7 @@ def main(argv):
     if len(argv) > 2 and argv[1] == "--listen":
         listen, argv = argv[2], argv[:1] + argv[3:]
     if len(argv) != 4 or argv[1].count("/") != 1:
-        print(__doc__.split("Usage: ")[1].strip(), file=sys.stderr)
+        print((__doc__ or "").split("Usage: ")[1].strip(), file=sys.stderr)
         return 2
     repository, judge_name, writer_name = argv[1:]
     organisation = repository.split("/")[0]
@@ -379,7 +379,7 @@ def run_manifest_flow(organisation, manifest, listen):
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             """Keep the terminal quiet."""
 
     server = http.server.HTTPServer((listen, 0), Handler)
@@ -443,8 +443,10 @@ def request_json(method, url, token):
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request(url, method=method, headers=headers, data=b"" if method == "POST" else None)
-    with urllib.request.urlopen(request, timeout=30) as response:
+    data = b"" if method == "POST" else None
+    # Every caller passes a fixed https address of GitHub's API.
+    request = urllib.request.Request(url, method=method, headers=headers, data=data)  # noqa: S310
+    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
         return json.load(response)
 
 

@@ -163,7 +163,7 @@ class FederationPolicies(unittest.TestCase):
         return r.describe_federation_policy("org", "org/repo", "main", role, installation)
 
     def test_bootstrap_policies_keep_their_original_scopes(self):
-        """The judge trusts judge.yml on pull_request_target; the writer trusts open-pull-request.yml on workflow_dispatch."""
+        """The judge trusts judge.yml on pull_request_target, the writer open-pull-request.yml on workflow_dispatch."""
         judge, writer = self.policy("judge"), self.policy("writer")
         self.assertIn(".github/workflows/judge.yml", judge)
         self.assertIn("only pull_request_target", judge)

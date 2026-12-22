@@ -2,14 +2,17 @@
 
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import review
 
-PATCH = "@@ -1,3 +1,3 @@ def example():\n first\n-old\n+new\n third\n@@ -20 +20,2 @@\n twenty\n+added\n\\ No newline at end of file"
+PATCH = (
+    "@@ -1,3 +1,3 @@ def example():\n first\n-old\n+new\n third\n"
+    "@@ -20 +20,2 @@\n twenty\n+added\n\\ No newline at end of file"
+)
 FILES = [dict(filename="a.py", patch=PATCH), dict(filename="image.png")]
 ENV = dict(
     GH_TOKEN="test",

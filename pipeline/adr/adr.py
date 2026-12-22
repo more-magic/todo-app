@@ -111,7 +111,7 @@ def read_record(path: Path) -> Record:
 def find_empty_sections(text: str) -> list[str]:
     """Return the names of '## ' sections that have no content."""
     parts = re.split(r"^## (.*)$", text, flags=re.MULTILINE)
-    return [name for name, content in zip(parts[1::2], parts[2::2]) if not content.strip()]
+    return [name for name, content in zip(parts[1::2], parts[2::2], strict=True) if not content.strip()]
 
 
 def read_all_records(directory: Path) -> tuple[list[Record], list[str]]:

@@ -6,7 +6,6 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
-
 MAINTAINER_ROLES = ("maintain", "admin")
 
 STAGE_VALUE = """
@@ -134,7 +133,7 @@ class GitHub:
         stage, _, field = self.read_card(number)
         owner, repo = self.repository.split("/")
         issue = self.graphql(APPROVAL, dict(owner=owner, repo=repo, issue=number))["repository"]["issue"]
-        if issue["state"] != "OPEN" or stage != ready_stage:
+        if issue["state"] != "OPEN" or stage != ready_stage or field is None:
             raise IssueRefused(f"Issue is no longer open in {ready_stage}")
         events = [event for event in issue["timelineItems"]["nodes"] if event]
         moves = [event for event in events if (event.get("issueField") or {}).get("id") == field["id"]]
@@ -213,7 +212,7 @@ class GitHub:
     def move_card(self, number, expected, target):
         """Recheck the stage before writing and verify the move before doing more work."""
         current, issue_id, field = self.read_card(number)
-        if current is None or current != expected:
+        if current is None or current != expected or field is None:
             raise RuntimeError("Card changed before the move")
         options = {option["name"]: option["id"] for option in field["options"]}
         if target not in options:

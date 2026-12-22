@@ -11,9 +11,9 @@ needs RESULT, the JSON described in schema.json, and RUN_URL.
 
 import json
 import os
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from urllib.request import Request, urlopen
 
 INPUT = Path(".review")

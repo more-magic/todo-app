@@ -7,13 +7,13 @@ credentials stay on the runner.
 """
 
 import argparse
-from dataclasses import dataclass
 import os
-from pathlib import Path
 import re
 import sys
 import tomllib
 import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
 
 from contract import create_draft_contract_pull_request
 from github import GitHub, IssueRefused
@@ -234,7 +234,7 @@ def format_validated_intent(issue):
     refuse_hidden_content_and_images(issue["title"], body)
     parts = FORM_HEADING.split(body)
     for heading in HEADINGS:
-        answers = [text.strip() for title, text in zip(parts[1::2], parts[2::2]) if title == heading]
+        answers = [text.strip() for title, text in zip(parts[1::2], parts[2::2], strict=True) if title == heading]
         if len(answers) != 1 or answers[0] in ("", "_No response_"):
             raise ValueError(f"Missing or ambiguous issue section: {heading}")
     return f"# {issue['title']}\n\n{body}\n"
