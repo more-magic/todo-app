@@ -58,12 +58,10 @@ class ContractTests(unittest.TestCase):
             self.request_live_contract()
             publish.assert_called_once_with(self.project, 7, self.intent, self.author)
 
-    def test_freeze_external_issue_before_claim_and_reuse_after_failure(self):
-        """A board editor can approve an unlabeled outside issue without rehearsal."""
+    def test_freeze_issue_before_claim_and_reuse_after_failure(self):
+        """Freeze the approved text once and let the maintainer resume an interrupted run."""
         self.project.column = "Ready for contract"
-        self.project.issue.update(user={"login": "outside"}, labels=[])
         self.project.files.clear()
-        self.project.read_card = lambda number: (self.project.column, {"id": "board"}, "item")
         self.project.read_approved_issue = Mock(return_value=self.project.issue)
         with patch("launch.create_draft_contract_pull_request") as publish:
             publish.side_effect = [RuntimeError("interrupted"), "ok"]
@@ -72,14 +70,13 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(self.project.column, "Contract")
             self.assertEqual(self.project.files["agent/intent-7"]["changes/7/intent.md"], self.intent)
             self.assertEqual(self.request_live_contract(), "ok")
-            self.project.read_approved_issue.assert_called_once_with(7, "board", "item")
+            self.project.read_approved_issue.assert_called_once_with(7, "Ready for contract")
 
     def test_hidden_content_writes_nothing_and_moves_no_card(self):
         """Refuse an approved issue before creating a branch, a file or a card move."""
         self.project.column = "Ready for contract"
         self.project.files.clear()
         self.project.issue["body"] = BODY + "<!-- hidden -->"
-        self.project.read_card = lambda number: (self.project.column, {"id": "board"}, "item")
         self.project.read_approved_issue = Mock(return_value=self.project.issue)
         with patch("launch.create_draft_contract_pull_request") as publish:
             with self.assertRaisesRegex(ValueError, "HTML comment"):
@@ -193,7 +190,7 @@ fi
         """Publish the three fixed paths and reuse the branch after a failed PR request."""
         github = Mock()
         github.find_pull.return_value = None
-        github.read_card.return_value = ("Contract", {}, "item")
+        github.read_stage.return_value = "Contract"
         github.read_file.return_value = None
         github.repo.side_effect = [{"tree": {"sha": "base"}}, {"sha": "tree"}, {"sha": "commit"},
                                   {}, TimeoutError(), {"number": 8}]

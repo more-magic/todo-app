@@ -3,29 +3,41 @@ on:
   pull_request:
     branches: [main]
     types: [closed]
+  issues:
+    types: [field_added, closed] # field_added also covers a changed value
   workflow_dispatch:
     inputs:
+      issue:
+        description: Issue to start or resume. Leave empty to take the next card from the board.
+        type: number
+        required: false
       role:
-        description: Run a live role using the Claude subscription
+        description: Role for that issue, using the Claude subscription
         type: choice
         default: contract_author
         options:
           - contract_author
-      issue:
-        description: Board-approved issue to start or resume
-        type: number
-        required: true
 
 permissions:
   contents: read
   id-token: write
 
 jobs:
-  resume:
-    name: Start or resume a board-approved issue
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+  agent:
+    name: Start the next approved issue
+    # Other field changes are skipped here, before a runner starts.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'issues' && github.event.action == 'closed') ||
+      (github.event_name == 'issues' && github.event.action == 'field_added' &&
+       github.event.issue_field.name == 'Stage' &&
+       github.event.issue_field_value.option.name == 'Ready for contract')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+      actions: write # to start the next run
     # Queue only jobs that passed their event filter. All scenarios share one slot.
     concurrency: &agent_queue
       group: agent-runs
@@ -44,19 +56,43 @@ jobs:
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.WRITER_CLIENT_ID }}
-          permission-organization-projects: write
-          permission-issues: read
+          permission-organization-projects: read
+          permission-issues: write
           permission-contents: write
           permission-pull-requests: write
-      - run: bash pipeline/sandbox/install.sh
-      - run: python3 pipeline/launcher/launch.py run --role "$ROLE" --issue "$ISSUE"
+      - if: github.event.action == 'closed'
+        run: python3 pipeline/launcher/launch.py issue-closed --issue "$CLOSED"
         env:
           GH_TOKEN: ${{ steps.writer.outputs.token }}
-          ISSUE: ${{ inputs.issue }}
-          ROLE: ${{ inputs.role }}
+          CLOSED: ${{ github.event.issue.number }}
+      - id: card
+        if: ${{ !inputs.issue }}
+        run: python3 pipeline/launcher/launch.py select ${MOVED:+--moved "$MOVED"}
+        env:
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
+          MOVED: ${{ github.event.action == 'field_added' && github.event.issue.number || '' }}
+      - if: inputs.issue || steps.card.outputs.issue
+        run: bash pipeline/sandbox/install.sh
+      - if: inputs.issue || steps.card.outputs.issue
+        run: python3 pipeline/launcher/launch.py run --role "$ROLE" --issue "$ISSUE"
+        env:
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
+          ISSUE: ${{ inputs.issue || steps.card.outputs.issue }}
+          ROLE: ${{ steps.card.outputs.role || inputs.role }}
           DOCKER_USERNAME: ${{ vars.DOCKER_USERNAME }}
           DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      # Several cards can become ready at once. A failed run stops here, so an outage cannot use up the queue.
+      - id: next
+        if: inputs.issue || steps.card.outputs.issue
+        run: python3 pipeline/launcher/launch.py select
+        env:
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
+      - if: steps.next.outputs.issue
+        run: gh workflow run launcher.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
 
   contract-merged:
     name: Advance a merged contract

@@ -4,65 +4,120 @@ import unittest
 from unittest.mock import Mock, call
 from urllib.error import HTTPError
 
-from github import GitHub
+from github import GitHub, IssueRefused
+
+READY = "Ready for contract"
+FIELD = dict(id="field", name="Stage", options=[dict(name="Coding", id="option")])
 
 
-class ProjectTests(unittest.TestCase):
+class CardTests(unittest.TestCase):
+    """Check reading and moving a card without contacting GitHub."""
+
     def setUp(self):
-        """Prepare two boards holding the same issue."""
-        self.github = GitHub("org/repo", "unused", 2)
+        """Replace the HTTP boundary with a mock."""
+        self.github = GitHub("org/repo", "unused", 2, "Stage")
         self.github.request = Mock()
 
-    def board(self, status):
-        """Return a project query response containing an unrelated item first."""
-        field = dict(id="field", options=[dict(name="Coding", id="option")])
-        project = dict(id="target", field=field)
-        cards = [dict(id="other", project=dict(id="wrong")),
-                 dict(id="item", project=project, fieldValueByName=dict(name=status))]
-        return dict(data=dict(organization=dict(projectV2=project),
-                              repository=dict(issue=dict(projectItems=dict(nodes=cards)))))
+    def card(self, stage):
+        """Return an issue response containing an unrelated field first."""
+        values = [{}, dict(name="High", field=dict(id="other", name="Priority", options=[])),
+                  dict(name=stage, field=FIELD)]
+        return dict(data=dict(repository=dict(issue=dict(id="issue", issueFieldValues=dict(nodes=values)))))
 
-    def test_move_the_configured_card(self):
-        """Use project item and option IDs and then verify the resulting status."""
-        self.github.request.side_effect = [self.board("Ready for coding"), dict(data={}), self.board("Coding")]
+    def test_move_sets_the_stage_field(self):
+        """Use the issue, field and option IDs and then verify the resulting stage."""
+        self.github.request.side_effect = [self.card("Ready for coding"), dict(data={}), self.card("Coding")]
         self.github.move_card(7, "Ready for coding", "Coding")
-        mutation = self.github.request.call_args_list[1].args[1]["variables"]["input"]
-        self.assertEqual(mutation, dict(projectId="target", itemId="item", fieldId="field",
-                                        value=dict(singleSelectOptionId="option")))
+        self.assertEqual(self.github.request.call_args_list[1].args[1]["variables"],
+                         dict(issue="issue", field="field", option="option"))
 
     def test_changed_card_is_not_moved(self):
         """Stop when a card was withdrawn while a job waited."""
-        self.github.request.return_value = self.board("Backlog")
+        self.github.request.return_value = self.card("Backlog")
         with self.assertRaisesRegex(RuntimeError, "changed"):
             self.github.move_card(7, "Ready for coding", "Coding")
         self.github.request.assert_called_once()
 
     def test_unconfirmed_write_stops_the_run(self):
         """Refuse to start work on a card that did not move."""
-        self.github.request.return_value = self.board("Ready for coding")
+        self.github.request.return_value = self.card("Ready for coding")
         with self.assertRaisesRegex(RuntimeError, "verify"):
             self.github.move_card(7, "Ready for coding", "Coding")
 
-    def test_missing_column_names_the_target(self):
-        """Explain which project and column need attention before any write."""
-        self.github.request.return_value = self.board("Backlog")
-        with self.assertRaisesRegex(RuntimeError, "Project 2.*Contract"):
+    def test_missing_option_names_the_target(self):
+        """Explain which field and option need attention before any write."""
+        self.github.request.return_value = self.card("Backlog")
+        with self.assertRaisesRegex(RuntimeError, "Stage.*Contract"):
             self.github.move_card(7, "Backlog", "Contract")
         self.github.request.assert_called_once()
+
+    def test_issue_without_a_stage(self):
+        """Report no stage and never write one."""
+        self.github.request.return_value = dict(data=dict(repository=dict(issue=dict(
+            id="issue", issueFieldValues=dict(nodes=[])))))
+        self.assertIsNone(self.github.read_stage(7))
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            self.github.move_card(7, None, "Coding")
 
     def test_move_error_names_the_operation_without_echoing_response_text(self):
         """Distinguish a write permission failure without leaking a GitHub payload."""
         denied = dict(errors=[dict(type="FORBIDDEN", message="private payload")])
-        self.github.request.side_effect = [self.board("Ready for coding"), denied]
-        with self.assertRaisesRegex(RuntimeError, "move card.*project access") as error:
+        self.github.request.side_effect = [self.card("Ready for coding"), denied]
+        with self.assertRaisesRegex(RuntimeError, "move card.*writer access") as error:
             self.github.move_card(7, "Ready for coding", "Coding")
         self.assertNotIn("private payload", str(error.exception))
 
     def test_partial_response_is_not_a_success(self):
         """Handle GraphQL errors even when the response also contains data."""
-        self.github.request.return_value = dict(self.board("Coding"), errors=[dict(message="denied")])
-        with self.assertRaisesRegex(RuntimeError, "project access"):
+        self.github.request.return_value = dict(self.card("Coding"), errors=[dict(message="denied")])
+        with self.assertRaisesRegex(RuntimeError, "writer access"):
             self.github.read_card(7)
+
+
+class QueueTests(unittest.TestCase):
+    """Check reading the board without contacting GitHub."""
+
+    def setUp(self):
+        """Replace the HTTP boundary with a mock."""
+        self.github = GitHub("org/repo", "unused", 2, "Stage")
+
+    def item(self, number, blockers=(), **changes):
+        """Return one board item holding an issue."""
+        issue = dict(number=number, state="OPEN", repository=dict(nameWithOwner="org/repo"),
+                     blockedBy=dict(nodes=list(blockers)))
+        return dict(fieldValueByName=dict(issueFieldValue=dict(name=READY)), content={**issue, **changes})
+
+    def page(self, items, cursor=None):
+        """Return one page of board items."""
+        info = dict(hasNextPage=cursor is not None, endCursor=cursor)
+        return dict(organization=dict(projectV2=dict(items=dict(nodes=items, pageInfo=info))))
+
+    def test_order_and_filter_across_pages(self):
+        """Keep the board order and leave out pull requests, closed issues and other repositories."""
+        self.github.graphql = Mock(side_effect=[
+            self.page([self.item(9), dict(fieldValueByName=None, content={}), dict(fieldValueByName=None, content=None),
+                       self.item(8, state="CLOSED")], "next"),
+            self.page([self.item(7, repository=dict(nameWithOwner="org/other")), {**self.item(3), "fieldValueByName": None}]),
+        ])
+        self.assertEqual(self.github.read_queue(), [dict(number=9, stage=READY, blockers=[]),
+                                                    dict(number=3, stage=None, blockers=[])])
+        self.assertEqual([request.args[1]["after"] for request in self.github.graphql.call_args_list], [None, "next"])
+
+    def test_only_completed_blockers_are_finished(self):
+        """Keep waiting for open, abandoned and unreadable blockers."""
+        blockers = [dict(number=1, state="CLOSED", stateReason="COMPLETED"), dict(number=2, state="OPEN", stateReason=None),
+                    dict(number=4, state="CLOSED", stateReason="NOT_PLANNED"), None]
+        self.github.graphql = Mock(return_value=self.page([self.item(9, blockers)]))
+        unfinished = self.github.read_queue()[0]["blockers"]
+        self.assertEqual(len(unfinished), 3)
+        self.assertEqual(unfinished[0], "#2")
+        self.assertRegex(unfinished[1], "#4.*without being completed")
+
+    def test_missing_project_is_an_error(self):
+        """Do not mistake an unreadable board for an empty one."""
+        self.github.graphql = Mock(return_value=dict(organization=dict(projectV2=None)))
+        with self.assertRaisesRegex(RuntimeError, "project"):
+            self.github.read_queue()
 
 
 class RestTests(unittest.TestCase):
@@ -70,7 +125,7 @@ class RestTests(unittest.TestCase):
 
     def setUp(self):
         """Replace the HTTP boundary with a mock."""
-        self.github = GitHub("org/repo", "unused", 2)
+        self.github = GitHub("org/repo", "unused", 2, "Stage")
         self.github.request = Mock()
 
     def test_read_file_missing_and_denied(self):
@@ -131,52 +186,21 @@ class RestTests(unittest.TestCase):
         self.assertEqual(self.github.request.call_args.args[0],
                          "repos/org/repo/pulls?state=all&head=org%3Awork&base=main")
 
-    def test_approval_requires_a_human_move_after_the_last_edit(self):
-        """Refuse bots, automation, unrelated boards, stale moves and ambiguous timestamps."""
-        status = dict(name="Ready for contract", updatedAt="2026-01-01T10:00:01Z")
-        move = dict(__typename="ProjectV2ItemStatusChangedEvent", project=dict(id="board"),
-                    status=status["name"], createdAt=status["updatedAt"], wasAutomated=False,
-                    actor=dict(__typename="User", login="editor"))
-        events = [move]
-        issue = dict(state="OPEN", lastEditedAt=None, createdAt="2026-01-01T09:00:00Z",
-                     author=dict(__typename="User", login="writer"), timelineItems=dict(nodes=events))
-        self.github.request.return_value = dict(role_name="maintain")
-        self.github.graphql = Mock(return_value=dict(node=dict(fieldValueByName=status),
-                                                     repository=dict(issue=issue)))
-        read = self.github.read_approved_issue
-        self.assertIs(read(7, "board", "item"), issue)
-        for override in [dict(wasAutomated=True), dict(actor=None), dict(actor=dict(__typename="Bot")),
-                         dict(project=None), dict(project=dict(id="other")), dict(status="Backlog"),
-                         dict(createdAt=issue["createdAt"])]:
-            events[0] = {**move, **override}
-            with self.assertRaises(RuntimeError):
-                read(7, "board", "item")
-        events[0] = move
-        for edited in (status["updatedAt"], "2026-01-01T10:01:00Z"):
-            issue["lastEditedAt"] = edited
-            with self.assertRaisesRegex(RuntimeError, "changed"):
-                read(7, "board", "item")
-        issue["lastEditedAt"] = None
-        events.append(dict(__typename="RenamedTitleEvent", createdAt=status["updatedAt"]))
-        with self.assertRaisesRegex(RuntimeError, "changed"):
-            read(7, "board", "item")
-
 
 class MaintainerTests(unittest.TestCase):
     """Check who may write and approve an issue without contacting GitHub."""
 
     def setUp(self):
         """Prepare an approved issue with a separate author and mover."""
-        self.github = GitHub("org/repo", "unused", 2)
-        status = dict(name="Ready for contract", updatedAt="2026-01-01T10:00:01Z")
-        self.move = dict(__typename="ProjectV2ItemStatusChangedEvent", project=dict(id="board"),
-                         status=status["name"], createdAt=status["updatedAt"], wasAutomated=False,
-                         actor=dict(__typename="User", login="mover"))
+        self.github = GitHub("org/repo", "unused", 2, "Stage")
+        self.move = dict(__typename="IssueFieldChangedEvent", issueField=dict(id="field"), stage=READY,
+                         createdAt="2026-01-01T10:00:01Z", actor=dict(__typename="User", login="mover"))
+        self.events = [self.move]
         self.issue = dict(state="OPEN", lastEditedAt=None, createdAt="2026-01-01T09:00:00Z",
                           author=dict(__typename="User", login="author"),
-                          timelineItems=dict(nodes=[self.move]))
-        self.github.graphql = Mock(return_value=dict(node=dict(fieldValueByName=status),
-                                                     repository=dict(issue=self.issue)))
+                          timelineItems=dict(nodes=self.events))
+        self.github.read_card = Mock(return_value=(READY, "issue", FIELD))
+        self.github.graphql = Mock(return_value=dict(repository=dict(issue=self.issue)))
         self.roles = dict(author="maintain", mover="admin")
         self.github.request = Mock(side_effect=self.answer_role_request)
 
@@ -189,7 +213,7 @@ class MaintainerTests(unittest.TestCase):
 
     def read(self):
         """Read the issue as the launcher does before freezing it."""
-        return self.github.read_approved_issue(7, "board", "item")
+        return self.github.read_approved_issue(7, READY)
 
     def test_query_asks_for_the_author(self):
         """Request the author's type and login together with the issue."""
@@ -255,3 +279,43 @@ class MaintainerTests(unittest.TestCase):
         self.read()
         self.github.request.assert_called_once_with(
             "repos/org/repo/collaborators/a%2Fb%5Bbot%5D/permission", None, None)
+
+    def test_only_a_human_move_into_the_stage_is_an_approval(self):
+        """Refuse bots, unknown people, other fields, other stages and a cleared field."""
+        for change in (dict(actor=None), dict(actor=dict(__typename="Bot", login="writer")),
+                       dict(issueField=dict(id="other")), dict(issueField=None), dict(stage="Backlog")):
+            self.events[0] = {**self.move, **change}
+            with self.assertRaisesRegex(IssueRefused, "human move"):
+                self.read()
+        removed = dict(__typename="IssueFieldRemovedEvent", issueField=dict(id="field"),
+                       createdAt="2026-01-01T10:00:02Z", actor=self.move["actor"])
+        self.events[:] = [self.move, removed]
+        with self.assertRaisesRegex(IssueRefused, "human move"):
+            self.read()
+
+    def test_the_last_move_counts(self):
+        """Do not accept an earlier approval after a bot moved the card again."""
+        self.events.append({**self.move, "actor": dict(__typename="Bot", login="writer")})
+        with self.assertRaisesRegex(IssueRefused, "human move"):
+            self.read()
+
+    def test_edits_after_or_during_the_move_are_refused(self):
+        """Require the approved text to be older than the move."""
+        for edited in (self.move["createdAt"], "2026-01-01T10:01:00Z"):
+            self.issue["lastEditedAt"] = edited
+            with self.assertRaisesRegex(IssueRefused, "changed"):
+                self.read()
+        self.issue["lastEditedAt"] = None
+        self.events.append(dict(__typename="RenamedTitleEvent", createdAt=self.move["createdAt"]))
+        with self.assertRaisesRegex(IssueRefused, "changed"):
+            self.read()
+
+    def test_closed_or_moved_issue_is_refused(self):
+        """Stop when the issue left the ready stage before the job started."""
+        self.issue["state"] = "CLOSED"
+        with self.assertRaisesRegex(IssueRefused, "no longer"):
+            self.read()
+        self.issue["state"] = "OPEN"
+        self.github.read_card.return_value = (None, "issue", None)
+        with self.assertRaisesRegex(IssueRefused, "no longer"):
+            self.read()

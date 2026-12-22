@@ -1,6 +1,7 @@
 # Supervised launcher
 
 Move an open Change or Bug to **Ready for contract** on the configured project.
+The move starts the launcher. Nothing polls the board.
 A maintainer must write the issue and a maintainer must move the card.
 Both must be human users with the maintain or admin role on the repository.
 
@@ -18,13 +19,37 @@ The launcher refuses an issue with any of these in its title or body:
 This is a plain text check, so it also applies inside code blocks.
 Inline links and `<details>` sections are allowed.
 
-The launcher checks the latest visible status event for a human move on that project.
+## Stage field
+
+The board's columns come from the organization issue field **Stage**, not from the
+project's own Status field. GitHub Actions starts a workflow when an issue field
+changes, but not when a project field changes. The field needs the options Backlog,
+Ready for contract, Contract, Ready for coding, Coding and Done. Its name is set in
+`pipeline.toml` and repeated in the workflow filter.
+
+## Queue
+
+The launcher starts when a card enters **Ready for contract**, when an issue is closed
+and when an agent run has finished while another card is ready. One agent runs at a time.
+
+It takes the topmost card that is approved and not blocked. Drag cards to set the order.
+Mark dependencies with GitHub's "blocked by" relationship. A blocked card stays in its
+column until its blocker is closed as completed. If the blocker was closed for another
+reason, the run log asks you to check the dependency.
+
+If your own move is refused, that run fails and gives the reason. Other refused cards
+are skipped with a warning. A failed agent run does not start the next card.
+Closing an issue moves its card to **Done**.
+
+## Approval
+
+The launcher checks the latest change of the Stage field for a human move.
 It rejects later edits and edits in the same second as the move. Review the issue and
 move it out and back to approve a new version before the first snapshot.
 
-Run **supervised launcher** manually on main as the configured maintainer.
-Choose **contract_author** and supply the issue number. No label is needed.
-A board move alone does not dispatch the workflow yet.
+You can also run **supervised launcher** manually on main. Leave the issue empty to take
+the next card. Give an issue number to start that approved issue out of order, even if it
+is blocked. Only the configured maintainer can resume an issue that is already in **Contract**.
 
 The launcher writes the approved title and body to `changes/<issue>/intent.md`
 on `agent/intent-<issue>` before claiming the card. A retry in **Contract** requires
@@ -36,6 +61,9 @@ For the first trial use a public repository and a disposable Ubuntu runner
 with KVM. The sandbox policy allows outbound GET requests, so do not use
 this configuration on private code. The writer environment must allow only
 main and the launcher must have its own federation policy.
+That policy must allow the trigger events `issues`, `pull_request` and `workflow_dispatch`.
+If you set it up before board moves started the launcher, add `issues` in the writer
+app's settings. Without it, the run cannot sign in when a card moves or an issue closes.
 
 In the **writer** environment set the variable `DOCKER_USERNAME` and the
 secrets `DOCKER_TOKEN` (Docker personal access token for sandbox login)
@@ -49,7 +77,7 @@ The sandbox receives a disposable copy of tracked files without Git metadata.
 Claude Code uses read-only tools. The kit supplies a placeholder in the VM,
 and the sandbox proxy supplies the subscription token. Only the writer on
 the host publishes. The real run uses the model and timeout under
-`[roles.contract_author]`. It makes one attempt per manual dispatch. Repeating after
+`[roles.contract_author]`. It makes one attempt per start. Repeating after
 publication reuses the saved branch. Repeating before publication can spend
 another model call. No transcript is uploaded.
 
