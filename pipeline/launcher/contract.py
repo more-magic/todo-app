@@ -30,7 +30,10 @@ def parse_and_validate_contract_response(raw):
             raise ValueError
     except (KeyError, ValueError, TypeError, SyntaxError, RecursionError):
         raise RuntimeError("Claude returned no valid contract and unittest module") from None
-    return remove_trailing_whitespace(files["criteria"]), remove_trailing_whitespace(files["tests"])
+    tests = remove_trailing_whitespace(files["tests"])
+    if ast.dump(ast.parse(tests)) != ast.dump(tree):
+        raise RuntimeError("Generated tests contain a string with spaces at the end of a line")
+    return remove_trailing_whitespace(files["criteria"]), tests
 
 
 def remove_trailing_whitespace(text):

@@ -125,6 +125,13 @@ class ContractTests(unittest.TestCase):
             files = contract.parse_and_validate_contract_response(raw)
             self.assertEqual(files, ("A criterion\n", TESTS.rstrip() + "\n"))
 
+    def test_reject_tests_that_cleaning_would_change(self):
+        """Refuse a multi-line string with spaces at a line end instead of changing what the test checks."""
+        tests = TESTS + '\nTASKS = """task  \nnext"""\n'
+        raw = json.dumps(dict(subtype="success", is_error=False, result=json.dumps(dict(criteria="A", tests=tests))))
+        with self.assertRaisesRegex(RuntimeError, "spaces at the end of a line"):
+            contract.parse_and_validate_contract_response(raw)
+
     def test_reject_invalid_contracts(self):
         """Refuse model errors, extra output paths, syntax errors and absent tests."""
         for data in (
