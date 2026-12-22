@@ -23,8 +23,8 @@ HEADINGS = ("Goal", "Out of scope", 'What "done" means', "Confirmed examples")
 # The Bug form has one optional field after the required answers.
 FORM_HEADING = re.compile(r"^### (" + "|".join(map(re.escape, (*HEADINGS, "Caused by"))) + r")$", re.MULTILINE)
 
-# A definition such as "[label]: target" does not render, so it can hide text.
-LINK_REFERENCE_DEFINITION = re.compile(r"^ {0,3}\[(?:\\.|[^\\\]])+\]:")
+# A definition such as "[label]: target" does not render, so it can hide text, also inside a quote or list.
+LINK_REFERENCE_DEFINITION = re.compile(r"^(?:[\s>*+-]|\d+[.)])*\[(?:\\.|[^\\\]])+\]:")
 IMAGE = re.compile(r"!\[|<(?:img|picture|svg|video)(?![\w-])", re.IGNORECASE)
 HANGUL_FILLERS = "\u115f\u1160\u3164\uffa0"
 
@@ -153,7 +153,7 @@ def advance_merged_contract(github, config, pull_number):
 
 
 def format_validated_intent(issue):
-    """Require each section shared by the Change and Bug forms exactly once."""
+    """Refuse hidden content and images, then require each shared form section exactly once."""
     body = (issue["body"] or "").replace("\r\n", "\n").replace("\r", "\n")
     refuse_hidden_content_and_images(issue["title"], body)
     parts = FORM_HEADING.split(body)

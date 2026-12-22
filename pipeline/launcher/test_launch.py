@@ -122,6 +122,10 @@ class LauncherTests(unittest.TestCase):
         cases = [("secret <!-- hidden", comment),
                  ("[//]: # (secret)", definition),
                  ("   [secret]: https://example.com", definition),
+                 ("> [//]: # (secret)", definition),
+                 ("- [secret]: hidden", definition),
+                 ("1. > [secret]: hidden", definition),
+                 ("    [secret]: hidden", definition),
                  ("![secret](a.png)", image),
                  ('<img src="secret.png">', image),
                  ("<PICTURE>", image),
@@ -146,8 +150,8 @@ class LauncherTests(unittest.TestCase):
         allowed = ("[a link](https://example.com)\n"
                    "<details>\n<summary>More</summary>\n\tindented\n</details>\n"
                    "\U0001f469\u200d\U0001f4bb \u2764\ufe0f\n"
-                   "See [1]: not at the start of the line\n"
-                   "    [indented]: as code")
+                   "- [ ] A task: with a colon\n"
+                   "See [1]: not at the start of the line")
         body = NORMAL_BODY.replace("An example", allowed, 1)
         intent = launch.format_validated_intent(dict(title="Title \u2764\ufe0f", body=body))
         self.assertEqual(intent, f"# Title \u2764\ufe0f\n\n{body}\n")
