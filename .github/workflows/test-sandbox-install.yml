@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - pipeline/sandbox/install.sh
+      - pipeline/sandbox/ensure-kvm-access.sh
+      - pipeline/sandbox/contract_author.sh
       - .github/workflows/test-sandbox-install.yml
 permissions:
   contents: read
@@ -18,3 +20,17 @@ jobs:
         run: bash pipeline/sandbox/install.sh
       - name: Check the preinstalled path
         run: bash pipeline/sandbox/install.sh
+      - name: Recover from lost device access between VM starts
+        run: |
+          sudo setfacl -m "u:$(id -u):---" /dev/kvm
+          test ! -w /dev/kvm
+          bash pipeline/sandbox/ensure-kvm-access.sh
+          python3 - <<'PYTHON'
+          import fcntl, os
+          device = os.open("/dev/kvm", os.O_RDWR)
+          assert fcntl.ioctl(device, 0xAE00) == 12  # KVM_GET_API_VERSION
+          for _ in range(2):
+              vm = fcntl.ioctl(device, 0xAE01, 0)  # KVM_CREATE_VM
+              os.close(vm)
+          os.close(device)
+          PYTHON

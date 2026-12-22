@@ -25,6 +25,11 @@ trap 'sbx rm -f "$name" || true' EXIT
 sbx secret set claude-subscription --sandbox "$name" --force -t "$token" >/dev/null 2>&1
 unset token
 sbx stop "$name"
+echo "Checking runner access after stopping the sandbox"
+bash "$(dirname "$0")/ensure-kvm-access.sh"
+echo "Restarting the sandbox with the subscription binding"
+sbx exec "$name" true
+echo "Sandbox restarted. Installing Claude Code"
 sbx exec "$name" bash -c 'set -eo pipefail; test "$CLAUDE_CODE_OAUTH_TOKEN" = proxy-managed; curl -fsSL https://claude.ai/install.sh | bash -s 2.1.351'
 sbx exec -w "$workspace" "$name" bash -c '
   set -eu
