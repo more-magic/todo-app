@@ -9,3 +9,4 @@ Return exactly one JSON object with two string fields and no Markdown fence.
   observable behavior. Avoid network calls, subprocesses and writes. Make each test
   fail clearly if the expected behavior is absent. Never weaken a criterion to pass
   against current code.
+  In multi-line strings, write spaces at the end of a line as `\x20`.

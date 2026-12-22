@@ -115,7 +115,15 @@ class LauncherTests(unittest.TestCase):
         """Keep Markdown in answers and normalize the entire intent to LF."""
         body = BODY.replace("An example", "### Background\r\nAn example", 1)
         intent = launch.format_validated_intent(dict(title="Title", body=body))
-        self.assertEqual(intent, "# Title\n\n" + body.replace("\r\n", "\n") + "\n")
+        self.assertEqual(intent, "# Title\n\n" + body.replace("\r\n", "\n").rstrip("\n") + "\n")
+
+    def test_intent_has_no_trailing_whitespace(self):
+        """Freeze the same text whether or not the issue has spaces or line breaks at its line ends."""
+        body = BODY.replace("\r\n", "\n").rstrip("\n")
+        for ending in ("", "\n", "\r\n\r\n", "  \n \n"):
+            spaced = body.replace("An example", "An example  ") + ending
+            intent = launch.format_validated_intent(dict(title="Title", body=spaced))
+            self.assertEqual(intent, f"# Title\n\n{body}\n")
 
     def test_optional_bug_field_cannot_fill_in_for_examples(self):
         """Reject empty examples even when the optional bug field has content."""
@@ -193,7 +201,7 @@ class LauncherTests(unittest.TestCase):
         )
         body = NORMAL_BODY.replace("An example", allowed, 1)
         intent = launch.format_validated_intent(dict(title="Title \u2764\ufe0f", body=body))
-        self.assertEqual(intent, f"# Title \u2764\ufe0f\n\n{body}\n")
+        self.assertEqual(intent, "# Title \u2764\ufe0f\n\n" + body.rstrip("\n") + "\n")
 
 
 class SelectionTests(unittest.TestCase):
