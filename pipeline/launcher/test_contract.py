@@ -20,14 +20,14 @@ ENV = dict(DOCKER_TOKEN="test", DOCKER_USERNAME="test", CLAUDE_CODE_OAUTH_TOKEN=
 
 class ContractTests(unittest.TestCase):
     def setUp(self):
-        """Create a labeled issue with a frozen contract rehearsal."""
+        """Create an issue with a frozen board approval."""
         self.settings = dict(maintainer="owner", label="demo")
         self.author = dict(live=True, model="sonnet", timeout_seconds=30)
         self.config = dict(launcher=self.settings, roles=dict(contract_author=self.author, planner=dict(live=False)))
         self.project = Project(self.settings)
         self.project.column = "Contract"
         self.intent = launch.format_validated_intent(self.project.issue)
-        self.project.files[launch.CONTRACT.branch_name(7)] = {"changes/7/intent.md": self.intent}
+        self.project.files["agent/intent-7"] = {"changes/7/intent.md": self.intent}
 
     def request_live_contract(self, actor="owner"):
         """Request the manual author scenario."""
@@ -58,6 +58,22 @@ class ContractTests(unittest.TestCase):
             self.request_live_contract()
             publish.assert_called_once_with(self.project, 7, self.intent, self.author)
 
+    def test_freeze_external_issue_before_claim_and_reuse_after_failure(self):
+        """A board editor can approve an unlabeled outside issue without rehearsal."""
+        self.project.column = "Ready for contract"
+        self.project.issue.update(user={"login": "outside"}, labels=[])
+        self.project.files.clear()
+        self.project.read_card = lambda number: (self.project.column, {"id": "board"}, "item")
+        self.project.read_approved_issue = Mock(return_value=self.project.issue)
+        with patch("launch.create_draft_contract_pull_request") as publish:
+            publish.side_effect = [RuntimeError("interrupted"), "ok"]
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                self.request_live_contract()
+            self.assertEqual(self.project.column, "Contract")
+            self.assertEqual(self.project.files["agent/intent-7"]["changes/7/intent.md"], self.intent)
+            self.assertEqual(self.request_live_contract(), "ok")
+            self.project.read_approved_issue.assert_called_once_with(7, "board", "item")
+
     def test_only_matching_intent_reaches_author(self):
         """Reject unauthorized requests, stale cards and changed or missing snapshots."""
         with patch("launch.create_draft_contract_pull_request") as publish:
@@ -70,7 +86,7 @@ class ContractTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "changed"):
                 self.request_live_contract()
             self.project.files.clear()
-            with self.assertRaisesRegex(RuntimeError, "rehearsal"):
+            with self.assertRaisesRegex(RuntimeError, "Missing frozen"):
                 self.request_live_contract()
             publish.assert_not_called()
 
@@ -89,6 +105,16 @@ class ContractTests(unittest.TestCase):
         for raw in ("", "{}", RESULT.replace("false", "true")):
             with self.assertRaises(RuntimeError):
                 contract.parse_and_validate_contract_response(raw)
+
+    def test_driver_timeout(self):
+        """Stop a stalled sandbox driver at the configured deadline."""
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, ENV):
+            driver = Path(folder) / "stall.sh"
+            driver.write_text("exec sleep 10\n")
+            with patch.object(contract, "CONTRACT_AUTHOR_SCRIPT", driver):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    contract.run_contract_author(Path(folder) / "workspace", self.intent,
+                                                 dict(model="test", timeout_seconds=0.1))
 
     def test_driver_failure_with_inherited_stdout(self):
         """Report a failed driver even when a background process keeps stdout open."""
