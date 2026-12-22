@@ -1,5 +1,6 @@
 # Claude reviews each new pull request, on the maintainer's Claude subscription. Advice only, not a required check.
-# It always runs from the default branch and never checks out the change; Claude reads the diff through the API.
+# It always runs from the default branch and never checks out the change; Claude reads the diff as a file.
+# A green check means that a complete review was posted on the pull request.
 # The token comes from `claude setup-token` and lasts a year:
 #   gh secret set CLAUDE_CODE_OAUTH_TOKEN --env claude-review
 name: claude review
@@ -23,30 +24,39 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      issues: write # for the summary comment
-      pull-requests: write # for comments on lines
+      pull-requests: write # to post the review
     environment:
       name: claude-review # only the default branch can use it
       deployment: false
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The review plugin, pinned like an action instead of installed from the moving marketplace.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: anthropics/claude-plugins-official
-          ref: c9308d8f85c0dd11919e9c9620743e5246980241 # main on 2026-12-18
-          path: .review-plugins
-          persist-credentials: false
-      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+      - run: python3 pipeline/review/review.py prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - id: settings
+        run: echo "schema=$(jq -c . pipeline/review/schema.json)" >> "$GITHUB_OUTPUT"
+      - id: claude
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }} # limited to the permissions above, unlike the Claude app's token
           allowed_bots: more-magic-writer[bot] # opens the agents' pull requests
-          prompt: /code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}
-          # Default mode denies what is not listed, apart from reading files in the workspace.
+          prompt: Follow the instructions in pipeline/review/prompt.md.
+          # Claude can only read files. The next step posts the result.
           claude_args: >-
-            --plugin-dir .review-plugins/plugins/code-review
+            --model opus
             --permission-mode default
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr list:*),Bash(gh pr comment:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search:*)"
+            --tools "Read,Grep,Glob"
+            --json-schema '${{ steps.settings.outputs.schema }}'
+      # Fails if there is no review or if it is incomplete.
+      - run: python3 pipeline/review/review.py publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
