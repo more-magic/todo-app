@@ -10,7 +10,7 @@ Install [uv](https://docs.astral.sh/uv/), then run this once per clone:
 uvx prek install
 ```
 
-It installs the commit hook. `uv run` installs the backend's packages when you first use it.
+It installs the commit hook. `uv run` installs the backend's packages when you first use it. The hook also checks shell scripts with ShellCheck and workflows with actionlint. To run it on every file, use `uvx prek run --all-files`.
 
 ## Backend
 
