@@ -9,5 +9,6 @@ Read what your task needs:
 - [Decision log](docs/process/decision-log.md): who decides, and when and how to write a decision record. Read it when you face a consequential or hard-to-reverse choice.
 - [Decision records](docs/adr/README.md): the decisions made so far and their reasons. If your task conflicts with one, raise it with the maintainer.
 - [Development](docs/development/README.md): the commands to set up, run and check the code. Run the checks before you finish.
+- [Issue writer](pipeline/roles/issue_writer.md): how to help the maintainer write an issue. Read it before you draft one.
 - [Launcher](pipeline/launcher/README.md): how an issue on the board starts an agent.
 - [Documentation overview](docs/README.md): where each kind of page belongs, and which folders need the maintainer's approval.

@@ -75,6 +75,7 @@ class Codeowners(unittest.TestCase):
             "app/web/AGENTS.md",
             ".claude/settings.json",
             "app/.claude/settings.json",
+            ".agents/skills/a/SKILL.md",
             "docs/vision.md",
             "docs/development/AGENTS.md",
             "docs/reference/CLAUDE.md",
