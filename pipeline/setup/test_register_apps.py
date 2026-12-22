@@ -180,7 +180,7 @@ class FederationPolicies(unittest.TestCase):
         path = ".github/workflows/launcher.yml"
         self.assertNotIn(path, self.policy("judge"))
         self.assertIn(path, self.policy("writer"))
-        self.assertIn("only issues, pull_request and workflow_dispatch", self.policy("writer"))
+        self.assertIn("only issues and workflow_dispatch", self.policy("writer"))
         workflow = (r.TEMPLATES.parents[2] / path).read_text()
         self.assertIn("name: writer", workflow)
         self.assertIn("id-token: write", workflow)
