@@ -1,10 +1,12 @@
 """Exercise the manual contract path without a subscription or network."""
 
+import io
 import json
 import os
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -16,7 +18,14 @@ TESTS = "import unittest\nclass Check(unittest.TestCase):\n    def test_document
 RESULT = json.dumps(
     dict(subtype="success", is_error=False, result=json.dumps(dict(criteria="A criterion", tests=TESTS)))
 )
-ENV = dict(DOCKER_TOKEN="test", DOCKER_USERNAME="test", CLAUDE_CODE_OAUTH_TOKEN="test")
+ENV = dict(
+    DOCKER_TOKEN="test",
+    DOCKER_USERNAME="test",
+    CLAUDE_CODE_OAUTH_TOKEN="test",
+    GITHUB_SERVER_URL="https://github.com",
+    GITHUB_REPOSITORY="a/b",
+    GITHUB_RUN_ID="42",
+)
 
 
 class ContractTests(unittest.TestCase):
@@ -227,6 +236,7 @@ fi
         github.read_stage.return_value = "Contract"
         github.read_file.return_value = None
         github.repo.side_effect = [
+            {"id": 1},
             {"tree": {"sha": "base"}},
             {"sha": "tree"},
             {"sha": "commit"},
@@ -241,7 +251,7 @@ fi
         ):
             with self.assertRaises(TimeoutError):
                 contract.create_draft_contract_pull_request(github, 7, self.intent, {})
-            files = github.repo.call_args_list[1].args[1]["tree"]
+            files = github.repo.call_args_list[2].args[1]["tree"]
             self.assertEqual(
                 {entry["path"] for entry in files},
                 {"changes/7/intent.md", "contract/7/criteria.md", "contract/7/test_acceptance.py"},
@@ -251,3 +261,44 @@ fi
             self.assertNotIn("draft", github.repo.call_args.args[1])
             scan.assert_called_once()
             run.assert_called_once()
+            # The second call only opened the pull request, so it started no agent and added no comment.
+            comments = [call.args for call in github.repo.call_args_list if "comments" in call.args[0]]
+            self.assertEqual(len(comments), 1)
+
+    def start_author(self, github):
+        """Start a contract run that stops as soon as the agent has started, and return what it printed."""
+        github.find_pull.return_value = None
+        github.read_file.return_value = None
+        output = io.StringIO()
+        with (
+            patch.dict(os.environ, ENV),
+            patch("contract.run_contract_author", side_effect=InterruptedError("agent failed")) as run,
+            redirect_stdout(output),
+            self.assertRaisesRegex(InterruptedError, "agent failed"),
+        ):
+            github.attach_mock(run, "run_contract_author")
+            contract.create_draft_contract_pull_request(github, 7, self.intent, {})
+        return output.getvalue()
+
+    def test_comment_with_link_to_run(self):
+        """Comment once before the agent starts, and leave the comment alone when the agent fails."""
+        github = Mock()
+        self.assertEqual(self.start_author(github), "")
+        github.repo.assert_called_once()
+        path, data = github.repo.call_args.args
+        self.assertEqual(path, "issues/7/comments")
+        self.assertIn("(https://github.com/a/b/actions/runs/42)", data["body"])
+        calls = [name for name, *_ in github.mock_calls]
+        self.assertLess(calls.index("repo"), calls.index("run_contract_author"))
+
+    def test_failed_comment_does_not_stop_the_agent(self):
+        """Warn in the run log and start the agent anyway."""
+        github = Mock()
+        github.repo.side_effect = TimeoutError("too slow")
+        self.assertIn("::warning::Could not comment on #7: TimeoutError too slow", self.start_author(github))
+
+    def test_no_comment_without_an_agent(self):
+        """Stay silent when the contract pull request already exists."""
+        github = Mock()
+        contract.create_draft_contract_pull_request(github, 7, self.intent, {})
+        github.repo.assert_not_called()

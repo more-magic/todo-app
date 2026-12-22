@@ -29,8 +29,10 @@ class Project:
         self.pulls = {}
         self.contract_pull = None
 
-    def repo(self, path):
-        """Read the current issue or pull request by number."""
+    def repo(self, path, data=None):
+        """Read the current issue or pull request by number, or accept a comment."""
+        if path == "issues/7/comments":
+            return {"id": 1}
         if path == "pulls/10":
             return self.contract_pull
         assert path == "issues/7"
