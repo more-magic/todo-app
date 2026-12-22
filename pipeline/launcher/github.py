@@ -3,9 +3,11 @@
 import base64
 import json
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
+
+MAINTAINER_ROLES = ("maintain", "admin")
 
 BOARD = """
 query($owner:String!, $repo:String!, $project:Int!, $issue:Int!) {
@@ -85,6 +87,7 @@ class GitHub:
           repository(owner:$owner, name:$repo) {
             issue(number:$number) {
               number title body state lastEditedAt createdAt
+              author { __typename login }
               timelineItems(last:100, itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT, RENAMED_TITLE_EVENT]) {
                 nodes {
                   __typename
@@ -115,7 +118,30 @@ class GitHub:
                      if event and event["__typename"] == "RenamedTitleEvent")
         if max(edits) >= status["updatedAt"]:
             raise RuntimeError("Issue changed since approval. Review it and move it back into Ready for contract.")
+        self.require_maintainer_author_and_mover(issue["author"], move["actor"])
         return issue
+
+    def require_maintainer_author_and_mover(self, author, mover):
+        """Refuse unless the human author and the human mover are both maintainers or admins."""
+        # The caller has already verified that the mover is a human user.
+        if not author or author["__typename"] != "User" or not self.has_maintainer_role(author["login"]):
+            raise RuntimeError("The issue author is not a human user with the maintain or admin role. "
+                               "A maintainer should rewrite the report as a new issue.")
+        if mover["login"] != author["login"] and not self.has_maintainer_role(mover["login"]):
+            raise RuntimeError("The person who moved the card does not have the maintain or admin role. "
+                               "A maintainer should review the issue, move the card out "
+                               "and move it back into Ready for contract.")
+
+    def has_maintainer_role(self, login):
+        """Return whether the user's repository role is maintain or admin."""
+        try:
+            result = self.repo(f"collaborators/{quote(login, safe='')}/permission")
+        except HTTPError as error:
+            if error.code == 404:
+                return False
+            raise
+        # The legacy "permission" field reports maintain as write, so read "role_name".
+        return result["role_name"] in MAINTAINER_ROLES
 
     def read_card(self, number):
         """Locate the issue on the configured project and read the current column."""

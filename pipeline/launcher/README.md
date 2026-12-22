@@ -1,7 +1,23 @@
 # Supervised launcher
 
 Move an open Change or Bug to **Ready for contract** on the configured project.
-Anyone who can edit the board can approve issue text, including an outside submission.
+A maintainer must write the issue and a maintainer must move the card.
+Both must be human users with the maintain or admin role on the repository.
+
+To use an outsider's report, a maintainer rewrites it as a new issue.
+Close the original with a comment that points to the new issue.
+Do not link back to the original in the new issue's body.
+
+The launcher refuses an issue with any of these in its title or body:
+
+- HTML comments.
+- Link reference definitions, such as `[label]: address`. Use inline links.
+- Invisible or control characters.
+- Images, including `img`, `picture`, `svg` and `video` tags. Describe them in words.
+
+This is a plain text check, so it also applies inside code blocks.
+Inline links and `<details>` sections are allowed.
+
 The launcher checks the latest visible status event for a human move on that project.
 It rejects later edits and edits in the same second as the move. Review the issue and
 move it out and back to approve a new version before the first snapshot.
