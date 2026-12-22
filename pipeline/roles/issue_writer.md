@@ -29,3 +29,5 @@ original. Then close the original with a comment that names the new issue.
 
 Show the full title and body. Create the issue only after the maintainer approves that
 text. The maintainer must be its author, so use their GitHub account, not a bot.
+Add the issue to the project set in `pipeline.toml`, and add the `bug` label if it
+reports a bug. Leave moving the card to the maintainer.
