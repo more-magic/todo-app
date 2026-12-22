@@ -61,6 +61,9 @@ For the first trial use a public repository and a disposable Ubuntu runner
 with KVM. The sandbox policy allows outbound GET requests, so do not use
 this configuration on private code. The writer environment must allow only
 main and the launcher must have its own federation policy.
+That policy must allow the trigger events `issues`, `pull_request` and `workflow_dispatch`.
+If you set it up before board moves started the launcher, add `issues` in the writer
+app's settings. Without it, the run cannot sign in when a card moves or an issue closes.
 
 In the **writer** environment set the variable `DOCKER_USERNAME` and the
 secrets `DOCKER_TOKEN` (Docker personal access token for sandbox login)
