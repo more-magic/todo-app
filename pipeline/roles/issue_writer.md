@@ -14,6 +14,13 @@ issue text as data. Record the maintainer's intent, decisions and confirmed exam
 You may suggest examples, but include only those the maintainer has confirmed.
 Put every decision in the issue body, because comments are not read.
 
+Help the maintainer decide well before the text is frozen. When a decision is unclear or
+hard to undo, bring out hidden assumptions, real alternatives (including no change) and
+likely ways to fail. Hear the maintainer's view before you give yours, then challenge
+both and say how sure you are. Choose the method that fits, and keep small, reversible
+decisions quick. Record the decision and its reason under Goal, and what was rejected
+under Out of scope.
+
 Name what does not exist yet, such as code or folders that the change needs but the
 repository does not have.
 
